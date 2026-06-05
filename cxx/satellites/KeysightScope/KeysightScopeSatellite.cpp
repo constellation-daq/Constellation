@@ -27,16 +27,29 @@
 #include "constellation/core/log/log.hpp"
 #include "constellation/core/metrics/stat.hpp"
 #include "constellation/core/networking/asio_helpers.hpp"
+#include "constellation/core/protocol/CSCP_definitions.hpp"
 #include "constellation/satellite/TransmitterSatellite.hpp"
 
 using namespace constellation::satellite;
 using namespace constellation::config;
 using namespace constellation::networking;
+using namespace constellation::protocol;
+using namespace constellation::utils;
 using namespace std::chrono_literals;
 
 KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::string_view name)
     : TransmitterSatellite(type, name), socket_(io_context_) {
     register_metric("TRG", "", "Number of triggers received in the current run");
+
+    register_command("query",
+                     "Query the oscilloscope with the provided command.",
+                     CSCP::states_except({CSCP::State::NEW, CSCP::State::initializing, CSCP::State::ERROR}),
+                     [this](const std::string& command) {
+                         if(!command.empty() && command.back() == '?') {
+                             return send_recv(command);
+                         }
+                         throw SatelliteError("Invalid scope query " + quote(command) + ", needs to end with " + "?"_quote);
+                     });
 }
 
 void KeysightScopeSatellite::initializing(Configuration& config) {
