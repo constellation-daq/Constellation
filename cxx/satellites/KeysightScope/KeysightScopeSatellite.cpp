@@ -48,7 +48,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     }
 
     LOG(INFO) << "Connecting to " << to_uri(address, port);
-    asio::ip::tcp::endpoint endpoint = {address, port};
+    const asio::ip::tcp::endpoint endpoint = {address, port};
     socket_.connect(endpoint);
     // socket_.bind(endpoint); // TODO(stephan.lachnit): rethrow
 
