@@ -25,6 +25,7 @@
 #include "constellation/core/config/Configuration.hpp"
 #include "constellation/core/config/exceptions.hpp"
 #include "constellation/core/log/log.hpp"
+#include "constellation/core/metrics/stat.hpp"
 #include "constellation/core/networking/asio_helpers.hpp"
 #include "constellation/satellite/TransmitterSatellite.hpp"
 
@@ -34,7 +35,9 @@ using namespace constellation::networking;
 using namespace std::chrono_literals;
 
 KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::string_view name)
-    : TransmitterSatellite(type, name), socket_(io_context_) {}
+    : TransmitterSatellite(type, name), socket_(io_context_) {
+    register_metric("TRG", "", "Number of triggers received in the current run");
+}
 
 void KeysightScopeSatellite::initializing(Configuration& config) {
     const auto address_str = config.get<std::string>("address");
@@ -87,6 +90,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 void KeysightScopeSatellite::starting(std::string_view /*run_identifier*/) {
     // Reset trigger counter
     triggers_seen_ = 0;
+    STAT("TRG", triggers_seen_);
 
     // Clear acquisition flag:
     send_recv(":ADER?");
@@ -124,6 +128,7 @@ void KeysightScopeSatellite::running(const std::stop_token& stop_token) {
 
         // prefer to use this; "WAVeform:SEGMented:COUNt?" can be delayed.
         triggers_seen_ += std::stoul(send_recv("ACQuire:SEGMented:COUNt?"));
+        STAT("TRG", triggers_seen_);
 
         scope_acq_running = false;
         // 200 seems to be mandatory to prevent empty readings

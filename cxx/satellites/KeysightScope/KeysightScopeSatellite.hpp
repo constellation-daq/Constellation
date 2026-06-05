@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -44,7 +43,7 @@ private:
 private:
     std::vector<int> channels_;
     bool read_digital_channels_ {false};
-    std::atomic<std::size_t> triggers_seen_;
+    std::size_t triggers_seen_;
 
     asio::io_context io_context_;
     asio::ip::tcp::socket socket_;
