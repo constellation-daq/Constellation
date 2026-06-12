@@ -42,6 +42,7 @@ dependencies = [
 Controller = "constellation.tools.controller:main"
 Monitor = "constellation.tools.monitor:main"
 # 3rd-party Satellites
+SatelliteAudioCues = "constellation.satellites.AudioCues.__main__:main"
 SatelliteH5DataWriter = "constellation.satellites.H5DataWriter.__main__:main"
 SatelliteInflux = "constellation.satellites.Influx.__main__:main"
 SatelliteKeithley = "constellation.satellites.Keithley.__main__:main"
@@ -97,6 +98,7 @@ lecroy = ["lecrunch3>=3.0.3", "numpy"]
 particulars = ["pyusb"]
 standa = ["libximc>=3.0.4"]
 visa = ["pyvisa", "pyvisa-py", "pyserial", "zeroconf"]
+audio = ["pygame-ce"]
 
 [tool.meson-python.args]
 setup = ["--wrap-mode=forcefallback", "-Dimpl_py=enabled", "-Dimpl_cxx=disabled"]  # disable C++ by default
