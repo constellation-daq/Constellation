@@ -29,59 +29,6 @@ class AudioSource(Enum):
     PATH = 0x2
 
 
-def _detect_source(value: str) -> AudioSource:
-    """Check where to load the audio from"""
-    if value.startswith("http://") or value.startswith("https://"):
-        return AudioSource.URL
-    if value.startswith("data:audio/"):
-        return AudioSource.BASE64
-    return AudioSource.PATH
-
-
-def _resolve_audio(value: str, cache_dir: Path, log) -> Path | None:
-    """Resolve a raw config string to a concrete Path ready for pygame.
-
-    Returns ``None`` when *value* is empty (meaning "no cue").
-    """
-    value = value.strip()
-    if not value:
-        return None
-
-    cue_type = _detect_source(value)
-
-    # Audio from path
-    if cue_type == AudioSource.PATH:
-        p = Path(value)
-        if not p.exists():
-            raise FileNotFoundError(f"Audio file not found: {p}")
-        log.debug(f"Local file, {p}")
-        return p
-
-    # Audio from URL
-    if cue_type == AudioSource.URL:
-        parsed = urlparse(value)
-        stem = Path(parsed.path).name or "audio"
-        cached = cache_dir / stem
-        if cached.exists():
-            log.debug(f"Cache hit, {cached}")
-            return cached
-        log.info(f"Downloading {value}")
-        urllib.request.urlretrieve(value, cached)  # noqa: S310
-        return cached
-
-    # Audio from base64
-    try:
-        header, encoded = value.split(",", 1)
-        subtype = header.split("/", 1)[1].split(";", 1)[0]
-    except (ValueError, IndexError) as exc:
-        raise ValueError(f"Malformed base64 audio URI: {value!r}") from exc
-    decoded = base64.b64decode(encoded)
-    out = cache_dir / f"blob.{subtype}"
-    out.write_bytes(decoded)
-    log.debug(f"Base64 blob, {out} ({len(decoded)} bytes)")
-    return out
-
-
 class AudioCues(Satellite):
     """Plays configurable audio snippets on FSM state changes."""
 
@@ -124,12 +71,12 @@ class AudioCues(Satellite):
         cues_section = config.get_section("cues", default_value={})
 
         if cues_section.has("any"):
-            self._cue_any = self._load_cue("any", cues_section.get_str("any"))
+            self._cue_any = self._resolve_audio(cues_section.get_str("any"))
 
         # Match satellite states to keys
         for state in SatelliteState:
             if cues_section.has(state.name):
-                self._cues[state] = self._resolve_audio(cues_section.get_str(state.name), self._cache_dir, self.log)
+                self._cues[state] = self._resolve_audio(cues_section.get_str(state.name))
 
         n = sum(1 for p in self._cues.values() if p is not None)
         extra = " + catch-all" if self._cue_any else ""
@@ -141,6 +88,57 @@ class AudioCues(Satellite):
         except Exception:
             pass
         return "Stopped playback"
+
+    def _detect_source(self, value: str) -> AudioSource:
+        """Check where to load the audio from"""
+        if value.startswith("http://") or value.startswith("https://"):
+            return AudioSource.URL
+        if value.startswith("data:audio/"):
+            return AudioSource.BASE64
+        return AudioSource.PATH
+
+    def _resolve_audio(self, value: str) -> Path | None:
+        """Resolve a raw config string to a concrete Path ready for pygame.
+
+        Returns ``None`` when *value* is empty (meaning "no cue").
+        """
+        value = value.strip()
+        if not value:
+            return None
+
+        cue_type = self._detect_source(value)
+
+        # Audio from path
+        if cue_type == AudioSource.PATH:
+            p = Path(value)
+            if not p.exists():
+                raise FileNotFoundError(f"Audio file not found: {p}")
+            self.log.debug(f"Local file, {p}")
+            return p
+
+        # Audio from URL
+        if cue_type == AudioSource.URL:
+            parsed = urlparse(value)
+            stem = Path(parsed.path).name or "audio"
+            cached = self._cache_dir / stem
+            if cached.exists():
+                self.log.debug(f"Cache hit, {cached}")
+                return cached
+            self.log.info(f"Downloading {value}")
+            urllib.request.urlretrieve(value, cached)  # noqa: S310
+            return cached
+
+        # Audio from base64
+        try:
+            header, encoded = value.split(",", 1)
+            subtype = header.split("/", 1)[1].split(";", 1)[0]
+        except (ValueError, IndexError) as exc:
+            raise ValueError(f"Malformed base64 audio URI: {value!r}") from exc
+        decoded = base64.b64decode(encoded)
+        out = self._cache_dir / f"blob.{subtype}"
+        out.write_bytes(decoded)
+        self.log.debug(f"Base64 blob, {out} ({len(decoded)} bytes)")
+        return out
 
     def _cue_state_change(self, new_state: SatelliteState) -> None:
         """Registered via ``register_state_callback``; called by the FSM on every transition."""
