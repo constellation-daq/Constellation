@@ -106,6 +106,9 @@ hardcoded
 readback
 Dunder
 unscoped
+endian
+ToA
+hackathon
 setpoint
 Tmax
 initializer
