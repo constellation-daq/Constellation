@@ -48,6 +48,9 @@ public:
     /** Send a query and parse its response as number */
     template <typename T> T queryNumber(std::string_view command);
 
+    /** Read and clear all entries of the error queue (`:SYSTem:ERRor? STRing`), empty if there were no errors */
+    std::vector<std::string> queryErrors();
+
     /** Send a query and return the data of the definite-length block (`#<N><length><data>`) it responds with */
     std::vector<std::uint8_t> queryBlock(std::string_view command);
 

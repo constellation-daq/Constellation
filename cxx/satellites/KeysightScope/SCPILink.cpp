@@ -139,6 +139,31 @@ template <typename T> T SCPILink::queryNumber(std::string_view command) {
 template int SCPILink::queryNumber<int>(std::string_view command);
 template std::size_t SCPILink::queryNumber<std::size_t>(std::string_view command);
 
+std::vector<std::string> SCPILink::queryErrors() {
+    // Bound the loop in case the instrument keeps reporting errors
+    constexpr std::size_t MAX_ERRORS = 64;
+
+    std::vector<std::string> errors {};
+    for(std::size_t i = 0; i < MAX_ERRORS; ++i) {
+        // Response: <code>,"<message>", code 0 when the queue is empty
+        const auto response = query(":SYSTem:ERRor? STRing");
+        std::string_view value {response};
+        if(value.starts_with('+')) {
+            value.remove_prefix(1);
+        }
+        int code {};
+        const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), code);
+        if(ec != std::errc()) {
+            throw CommunicationError("Invalid response " + quote(response) + " to query " + ":SYSTem:ERRor?"_quote);
+        }
+        if(code == 0) {
+            break;
+        }
+        errors.emplace_back(response);
+    }
+    return errors;
+}
+
 std::vector<std::uint8_t> SCPILink::queryBlock(std::string_view command) {
     send(command);
 

@@ -50,22 +50,27 @@ KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::strin
     register_metric("TRIGGER_RATE", "Hz", "Segments of the last acquisition divided by its acquisition time");
     register_metric("DEAD_TIME", "%", "Fraction of the last acquisition cycle spent reading out, blocking triggers");
 
-    register_command("query",
-                     "Query the oscilloscope with the provided command.",
-                     CSCP::states_except({CSCP::State::NEW, CSCP::State::initializing, CSCP::State::ERROR}),
-                     [this](const std::string& command) {
-                         if(command.empty() || command.back() != '?') {
-                             throw SatelliteError("Invalid scope query " + quote(command) + ", needs to end with " +
-                                                  "?"_quote);
-                         }
-                         // Disallow reading the event registers since it clears them
-                         const auto header = transform(command.starts_with(':') ? command.substr(1) : command, ::toupper);
-                         if(header == "ADER?" || header == "PDER?") {
-                             throw SatelliteError("Query " + quote(command) +
-                                                  " clears an event register used by the satellite and is not allowed");
-                         }
-                         return link()->query(command);
-                     });
+    // States in which the satellite is connected to the scope
+    const auto connected_states = CSCP::states_except({CSCP::State::NEW, CSCP::State::initializing, CSCP::State::ERROR});
+
+    register_command(
+        "query", "Query the oscilloscope with the provided command.", connected_states, [this](const std::string& command) {
+            if(command.empty() || command.back() != '?') {
+                throw SatelliteError("Invalid scope query " + quote(command) + ", needs to end with " + "?"_quote);
+            }
+            // Disallow reading the event registers since it clears them
+            const auto header = transform(command.starts_with(':') ? command.substr(1) : command, ::toupper);
+            if(header == "ADER?" || header == "PDER?") {
+                throw SatelliteError("Query " + quote(command) +
+                                     " clears an event register used by the satellite and is not allowed");
+            }
+            return link()->query(command);
+        });
+    register_command("get_errors",
+                     "Read and clear all entries of the oscilloscope's error queue. Returns the list of errors, which is "
+                     "empty if there were none.",
+                     connected_states,
+                     [this]() { return link()->queryErrors(); });
 }
 
 void KeysightScopeSatellite::initializing(Configuration& config) {
@@ -287,18 +292,9 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     // Wait until all commands are executed, then check that none of them failed
     scope->query("*OPC?");
 
-    const auto response = scope->query(":SYSTem:ERRor? STRing");
-    int code {};
-    std::string_view value {response};
-    if(value.starts_with('+')) {
-        value.remove_prefix(1);
-    }
-    const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), code);
-    if(ec != std::errc()) {
-        throw CommunicationError("Invalid response " + quote(response) + " to query " + ":SYSTem:ERRor?"_quote);
-    }
-    if(code != 0) {
-        throw SatelliteError("Oscilloscope reported errors while applying the configuration: " + response);
+    const auto errors = scope->queryErrors();
+    if(!errors.empty()) {
+        throw SatelliteError("Oscilloscope reported errors while applying the configuration: " + range_to_string(errors));
     }
 
     LOG(INFO) << "Configured sources " << range_to_string(sources_) << " with " << segments << " segments per acquisition";
