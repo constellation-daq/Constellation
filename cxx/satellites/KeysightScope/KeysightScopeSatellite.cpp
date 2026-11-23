@@ -47,6 +47,7 @@ KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::strin
     : TransmitterSatellite(type, name, version) {
     register_metric("TRG", "", "Number of triggers received in the current run");
     register_metric("ACQ_TIME", "s", "Time from arming the scope until all segments of the acquisition were filled");
+    register_metric("CYCLE_TIME", "s", "Total cycle time including acquisition and readout");
     register_metric("TRIGGER_RATE", "Hz", "Segments of the last acquisition divided by its acquisition time");
     register_metric("DEAD_TIME", "%", "Fraction of the last acquisition cycle spent reading out, blocking triggers");
 
@@ -379,8 +380,9 @@ void KeysightScopeSatellite::running(const std::stop_token& stop_token) {
         const std::chrono::duration<double> processing_time = readout_done - acquisition_done;
         const auto cycle_time = acquisition_time + processing_time;
         STAT("ACQ_TIME", acquisition_time.count());
-        STAT_IF("TRIGGER_RATE", acquisition_time.count() > 0., static_cast<double>(segments) / acquisition_time.count());
-        STAT_IF("DEAD_TIME", cycle_time.count() > 0., 100. * (processing_time) / (cycle_time));
+        STAT("CYCLE_TIME", cycle_time.count());
+        STAT_IF("TRIGGER_RATE", static_cast<double>(segments) / acquisition_time.count(), acquisition_time.count() > 0.);
+        STAT_IF("DEAD_TIME", 100. * (processing_time) / (cycle_time), cycle_time.count() > 0.);
     }
 }
 
