@@ -68,6 +68,8 @@ KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::strin
 }
 
 void KeysightScopeSatellite::initializing(Configuration& config) {
+    constexpr unsigned MAX_ANALOG_INPUTS = 8;
+    constexpr unsigned DIGITAL_CHANNELS = 16;
 
     const auto address = config.get<std::string>("address");
     const auto port = config.get<std::uint16_t>("port", 5025);
@@ -284,20 +286,18 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     // Wait until all commands are executed, then check that none of them failed
     scope->query("*OPC?");
 
-    for(std::size_t i = 0; i < MAX_ERROR_QUEUE; ++i) {
-        const auto response = scope->query(":SYSTem:ERRor? STRing");
-        int code {};
-        std::string_view value {response};
-        if(value.starts_with('+')) {
-            value.remove_prefix(1);
-        }
-        const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), code);
-        if(ec != std::errc()) {
-            throw CommunicationError("Invalid response " + quote(response) + " to query " + ":SYSTem:ERRor?"_quote);
-        }
-        if(code != 0) {
-            throw SatelliteError("Oscilloscope reported errors while applying the configuration: " + response);
-        }
+    const auto response = scope->query(":SYSTem:ERRor? STRing");
+    int code {};
+    std::string_view value {response};
+    if(value.starts_with('+')) {
+        value.remove_prefix(1);
+    }
+    const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), code);
+    if(ec != std::errc()) {
+        throw CommunicationError("Invalid response " + quote(response) + " to query " + ":SYSTem:ERRor?"_quote);
+    }
+    if(code != 0) {
+        throw SatelliteError("Oscilloscope reported errors while applying the configuration: " + response);
     }
 
     LOG(INFO) << "Configured sources " << range_to_string(sources_) << " with " << segments << " segments per acquisition";
@@ -308,229 +308,127 @@ void KeysightScopeSatellite::starting(std::string_view /*run_identifier*/) {
     triggers_seen_ = 0;
     STAT("TRG", triggers_seen_);
 
-    // Clear acquisition flag:
-    send_recv(":ADER?");
-
-    // Start acquisition
-    send(":RUN");
+    setBORTag("idn", idn_);
+    setBORTag("sources", sources_);
 }
 
 void KeysightScopeSatellite::running(const std::stop_token& stop_token) {
-    // FIXME(simon) what is initial value?
-    bool scope_acq_running = false;
-    std::chrono::time_point<std::chrono::system_clock> scope_acq_start;
+    acquisition_armed_ = false;
+    std::chrono::steady_clock::time_point scope_acq_start {};
 
     while(!stop_token.stop_requested()) {
 
-        // acquisition should loop via caribouProducer::runLoop, so that graceful stop is possible
-        if(!scope_acq_running) { // avoid excessive on/off
-            send(":STOP");       // stop
-            send_recv(":PDER?"); // progressing done event register
-            send_recv(":ADER?"); // clear acquisition done event register
-            // CAUTON these^ MUST be RECEIVE, otherwise it is piling up and messes up later readings!
-            send(":SINGle");
-            scope_acq_running = true;
-            scope_acq_start = std::chrono::system_clock::now();
+        // Arm a single segmented acquisition
+        if(!acquisition_armed_) {
+            auto scope = link();
+            scope->send(":STOP");
+
+            // Clear the processing and acquisition done event registers
+            scope->query(":PDER?");
+            scope->query(":ADER?");
+
+            // Arm the scope acquisition
+            scope->send(":SINGle");
+            acquisition_armed_ = true;
+            scope_acq_start = std::chrono::steady_clock::now();
         }
 
-        // check if we got triggered
-        const auto running = std::chrono::system_clock::now() - scope_acq_start;
-        LOG(DEBUG) << "Acquiring segments. Waiting for [s]: " << running.count();
-        if(std::stoi(send_recv(":ADER?")) == 0) { // not enough segments
+        // Check if we got triggered
+        const std::chrono::duration<double> waiting = std::chrono::steady_clock::now() - scope_acq_start;
+        LOG(TRACE) << "Acquiring segments, waiting for " << waiting.count() << "s";
+        if(link()->queryNumber<int>(":ADER?") == 0) { // not enough segments
             // Sleep and try again
             std::this_thread::sleep_for(50ms);
             continue;
         }
 
-        // prefer to use this; "WAVeform:SEGMented:COUNt?" can be delayed.
-        triggers_seen_ += std::stoul(send_recv("ACQuire:SEGMented:COUNt?"));
-        STAT("TRG", triggers_seen_);
+        acquisition_armed_ = false;
 
-        scope_acq_running = false;
-        // 200 seems to be mandatory to prevent empty readings
-        std::this_thread::sleep_for(250ms);
+        // The acquisition is complete, wait for waveforms to be ready
+        wait_for_processing();
 
-        // Create new data record
-        auto data_record = newDataRecord(channels_.size() + (read_digital_channels_ ? 1 : 0));
-        LOG(DEBUG) << "Reading segments from " << channels_.size() << " analog channel";
-        for(auto ch : channels_) {
-            auto channel_data = fetch_channel_data(ch);
-            if(!channel_data.has_value()) {
-                LOG(WARNING) << "No data from channel " << ch << ", placing empty block";
-                data_record.addBlock(std::move(std::vector<std::uint16_t>()));
+        // Read all sources and create DataRecord
+        auto data_record = newDataRecord(sources_.size());
+        std::vector<std::string> preambles {};
+        std::size_t segments = 0;
+        std::size_t points = 0;
+        for(const auto& source : sources_) {
+            // Waveform source, preamble and data have to be read without interruption
+            auto waveform = fetch_waveform(*link(), source);
+            if(waveform.segments == 0) {
+                LOG(INFO) << "No segments available for " << waveform.source << ", placing empty block";
             }
-            // Add data to data record
-            data_record.addBlock(std::move(channel_data.value()));
-        }
+            preambles.emplace_back(std::move(waveform.preamble));
+            data_record.addBlock(std::move(waveform.data));
 
-        // read the data from the digital channels - the scope seems to always send all
-        // 16 input channels, no matter which ones are activated :shrug:
-        if(read_digital_channels_) {
-            LOG(DEBUG) << "Reading data from digital channels";
-            auto pod_data = fetch_channel_data(0, true);
-            if(!pod_data.has_value()) {
-                LOG(WARNING) << "No data from digital channels, placing empty block";
-                data_record.addBlock(std::move(std::vector<std::uint16_t>()));
-            }
-            data_record.addBlock(std::move(pod_data.value()));
+            // These are the same for all waveforms
+            points = waveform.points;
+            segments = waveform.segments;
         }
-        LOG(DEBUG) << "ReadoutEnd";
-        LOG(DEBUG) << "Triggers seen: " << triggers_seen_ << ".";
+        data_record.addTag("points", points);
+        data_record.addTag("segments", segments);
+        data_record.addTag("preambles", preambles);
 
         sendDataRecord(std::move(data_record));
+
+        // Count the triggers that were actually read out
+        triggers_seen_ += segments;
+        STAT("TRG", triggers_seen_);
+        LOG(DEBUG) << "Read " << segments << " segments of " << points << " points from " << sources_.size()
+                   << " sources, triggers seen: " << triggers_seen_;
+    }
+}
+
+void KeysightScopeSatellite::wait_for_processing() {
+    constexpr auto PROCESSING_TIMEOUT = 5s;
+
+    const auto start = std::chrono::steady_clock::now();
+    while(link()->queryNumber<int>(":PDER?") == 0) {
+        if(std::chrono::steady_clock::now() - start > PROCESSING_TIMEOUT) {
+            LOG(WARNING) << "Processing of the acquisition not done after "
+                         << std::chrono::duration_cast<std::chrono::seconds>(PROCESSING_TIMEOUT).count()
+                         << "s, reading waveforms anyway";
+            break;
+        }
+        std::this_thread::sleep_for(10ms);
     }
 }
 
 void KeysightScopeSatellite::stopping() {
 
     // Stop acquisition
-    send(":STOP");
-    std::this_thread::sleep_for(500ms);
+    link()->send(":STOP");
 
-    // Report trigger statistics
-    LOG(STATUS) << "Seen " << triggers_seen_ << " plus " << send_recv("WAVeform:SEGMented:COUNt?")
-                << " lost in scope memory";
+    std::size_t discarded {};
+    if(acquisition_armed_) {
+        std::this_thread::sleep_for(500ms);
+        discarded = link()->queryNumber<std::size_t>(":WAVeform:SEGMented:COUNt?");
+        acquisition_armed_ = false;
+    }
+    LOG(STATUS) << "Read out " << triggers_seen_ << " triggers, discarded " << discarded
+                << " segments of the incomplete acquisition";
 }
 
-std::optional<std::vector<std::uint16_t>> KeysightScopeSatellite::fetch_channel_data(int channel, bool digital) {
+KeysightScopeSatellite::Waveform KeysightScopeSatellite::fetch_waveform(SCPILink& scope, const std::string& source) {
+    LOG(DEBUG) << "Retrieving waveform of " << source;
+    scope.send(":WAVeform:SOURce " + source);
 
-    LOG(DEBUG) << "Retrieving " << (digital ? "digital " : "analog ") << " data from scope"
-               << (digital ? " " : "channel " + std::to_string(channel));
+    Waveform waveform {source,
+                       scope.query(":WAVeform:PREamble?"),
+                       scope.queryNumber<std::size_t>(":WAVeform:POINts?"),
+                       scope.queryNumber<std::size_t>(":WAVeform:SEGMented:COUNt?")};
+    LOG(TRACE) << "Preamble: " << waveform.preamble;
 
-    if(digital) {
-        send(":WAVeform:SOURce PODALL");
-    } else {
-        send(":WAVeform:SOURce CHANnel" + std::to_string(channel));
+    if(waveform.segments == 0) {
+        return waveform;
     }
 
-    // Receive preamble from scope:
-    auto p = send_recv(":WAVeform:PREamble?");
-    LOG(TRACE) << "Preamble: " << p;
-    LOG(DEBUG) << "Preamble size: " << p.size();
-    std::vector<std::uint16_t> preamble(p.begin(), p.end());
-
-    // Read preamble
-    size_t points = std::stoul(send_recv(":WAVeform:POINts?"));
-    LOG(DEBUG) << "Points: " << points;
-    size_t segments = std::stoul(send_recv(":WAVeform:SEGMented:COUNt?"));
-    LOG(DEBUG) << "Segments: " << segments;
-    if(segments == 0) {
-        LOG(WARNING) << "Found count of zero segments in channel " << std::to_string(channel);
-        return std::nullopt;
+    // WORD format: 16 bit per point; for PODALL each word holds the 16 digital channels as bits
+    const auto expected_bytes = waveform.points * waveform.segments * sizeof(std::uint16_t);
+    waveform.data = scope.queryBlock(":WAVeform:DATA?");
+    if(waveform.data.size() != expected_bytes) {
+        throw CommunicationError("Received " + std::to_string(waveform.data.size()) + " bytes of waveform data for " +
+                                 source + ", expected " + std::to_string(expected_bytes));
     }
-
-    // We have 16bit per point so request two packets of uint8_t
-    // in digital mode all 16 channels are read out, each one bit -> same size
-
-    // Receive waveform data:
-    // points x segments x 2 +3 bytes for streaming header and end character
-    send(":WAVeform:STReaming 1");
-    auto data = send_recv_data(":WAVEFORM:DATA?", static_cast<std::size_t>(points * segments + 3));
-    LOG(DEBUG) << "Retrieved " << data.size() << " words from interface";
-
-    // Build data vector:
-    std::vector<uint16_t> channel_data;
-    channel_data.reserve(2 + preamble.size() + data.size());
-    // 0th word:   total channel data length
-    channel_data.push_back(2 + preamble.size() + data.size());
-    // 1st word:   preamble length (n)
-    channel_data.push_back(preamble.size());
-    // n words:    preamble
-    channel_data.insert(channel_data.end(), preamble.begin(), preamble.end());
-    // n+1st word: data length (m)
-    channel_data.push_back(data.size());
-    // m words:    data
-    channel_data.insert(channel_data.end(), data.begin(), data.end());
-
-    LOG(DEBUG) << "Returning  data with " << channel_data.size() << " words";
-    return channel_data;
-}
-
-constexpr std::chrono::seconds TIMEOUT {1};
-constexpr std::size_t BUFFER_SIZE {2048};
-
-void KeysightScopeSatellite::send(std::string_view command) {
-    // Create future for message
-    auto length_future = socket_.async_send(asio::buffer(command), asio::use_future);
-
-    // Run IO context for timeout
-    io_context_.restart();
-    io_context_.run_for(TIMEOUT);
-
-    // If IO context not stopped, then no message received
-    if(!io_context_.stopped()) {
-        // Cancel async operations
-        socket_.cancel();
-        return; // TODO(stephan.lachnit): throw
-    }
-
-    length_future.get();
-}
-
-std::string KeysightScopeSatellite::recv() {
-    std::string buffer;
-    buffer.resize(BUFFER_SIZE);
-
-    // Create future for message
-    auto length_future = socket_.async_receive(asio::buffer(buffer), asio::use_future);
-
-    // Run IO context for timeout
-    io_context_.restart();
-    io_context_.run_for(TIMEOUT);
-
-    // If IO context not stopped, then no message received
-    if(!io_context_.stopped()) {
-        // Cancel async operations
-        socket_.cancel();
-        return buffer; // TODO(stephan.lachnit): throw
-    }
-
-    // Check length
-    const auto length = length_future.get();
-    if(length > BUFFER_SIZE) {
-        // TODO(stephan.lachnit): throw
-    }
-
-    buffer.resize(length);
-    return buffer;
-}
-
-std::vector<std::uint16_t> KeysightScopeSatellite::recv_data(std::size_t elements) {
-    std::vector<std::uint16_t> buffer;
-    buffer.resize(elements);
-
-    // Create future for message
-    auto length_future = socket_.async_receive(asio::buffer(buffer), asio::use_future);
-
-    // Run IO context for timeout
-    io_context_.restart();
-    io_context_.run_for(TIMEOUT);
-
-    // If IO context not stopped, then no message received
-    if(!io_context_.stopped()) {
-        // Cancel async operations
-        socket_.cancel();
-        return buffer; // TODO(stephan.lachnit): throw
-    }
-
-    // Check length
-    const auto length = length_future.get();
-    if(length > elements * 2) {
-        // TODO(stephan.lachnit): throw
-    }
-
-    buffer.resize(length);
-    return buffer;
-}
-
-std::string KeysightScopeSatellite::send_recv(std::string_view command) {
-    LOG(TRACE) << "Sending command  " << command;
-    send(command);
-    return recv();
-}
-
-std::vector<std::uint16_t> KeysightScopeSatellite::send_recv_data(std::string_view command, std::size_t elements) {
-    LOG(TRACE) << "Sending command  " << command;
-    send(command);
-    return recv_data(elements);
+    return waveform;
 }
