@@ -124,7 +124,6 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     sources_.clear();
 
     // Analog channels
-    std::vector<AnalogChannel> channels;
     for(const auto& key : config.getKeys()) {
         if(!key.starts_with("channel")) {
             continue;
@@ -140,25 +139,20 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         if(number < 1 || number > analog_inputs) {
             throw InvalidKeyError(config, key, "channel number needs to be between 1 and " + std::to_string(analog_inputs));
         }
-        const auto& section = config.getSection(key);
-        channels.push_back({.number = number,
-                            .scale = section.getOptional<double>("scale"), // FIXME positive
-                            .offset = section.getOptional<double>("offset"),
-                            .coupling = section.getOptional<Coupling>("coupling")});
-    }
-    std::ranges::sort(channels, {}, &AnalogChannel::number);
 
-    // Analog channels
-    for(const auto& [number, scale, offset, coupling] : channels) {
+        const auto& section = config.getSection(key);
         const auto channel = ":CHANnel" + std::to_string(number);
         scope->send(channel + ":DISPlay ON");
 
+        const auto coupling = section.getOptional<Coupling>("coupling");
         if(coupling.has_value()) {
             scope->send(channel + ":INPut " + std::string(enum_name(coupling.value())));
         }
+        const auto scale = section.getOptional<double>("scale");
         if(scale.has_value()) {
             scope->send(channel + ":SCALe " + std::to_string(scale.value()));
         }
+        const auto offset = section.getOptional<double>("offset");
         if(offset.has_value()) {
             scope->send(channel + ":OFFSet " + std::to_string(offset.value()));
         }
@@ -203,9 +197,9 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         sources_.emplace_back("PODALL");
     }
 
-    if(channels.empty() && digital_channels.empty()) {
-        throw SatelliteError("No channels configured, add a `channel<N>` or a `digital` section to the configuration");
-    }
+    // if(channels.empty() && digital_channels.empty()) {
+    // throw SatelliteError("No channels configured, add a `channel<N>` or a `digital` section to the configuration");
+    // }
 
     // Acquisition in segmented memory
     scope->send(":ACQuire:MODE SEGMented");

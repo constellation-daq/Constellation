@@ -57,13 +57,6 @@ private:
         EITHER,
     };
 
-    struct AnalogChannel {
-        unsigned number {};
-        std::optional<double> scale;
-        std::optional<double> offset;
-        std::optional<Coupling> coupling;
-    };
-
     struct Waveform {
         std::string source;
         std::string preamble;
