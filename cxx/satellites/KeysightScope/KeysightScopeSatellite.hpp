@@ -32,13 +32,43 @@ public:
     void stopping() final;
 
 private:
-    void send(std::string_view command);
-    std::string recv();
-    std::vector<std::uint16_t> recv_data(std::size_t elements);
-    std::string send_recv(std::string_view command);
-    std::vector<std::uint16_t> send_recv_data(std::string_view command, std::size_t elements);
+    /** Input coupling and impedance of an analog channel (:CHANnel<N>:INPut) */
+    enum class Coupling : std::uint8_t {
+        DC,
+        DC50,
+        AC,
+        LFR1,
+        LFR2,
+    };
 
-    std::optional<std::vector<std::uint16_t>> fetch_channel_data(int channel, bool digital = false);
+    /** Reference point of the time base (:TIMebase:REFerence) */
+    enum class TimebaseReference : std::uint8_t {
+        LEFT,
+        CENTER,
+        RIGHT,
+    };
+
+    /** Edge trigger slope (:TRIGger:EDGE:SLOPe) */
+    enum class TriggerSlope : std::uint8_t {
+        POSITIVE,
+        NEGATIVE,
+        EITHER,
+    };
+
+    struct AnalogChannel {
+        unsigned number {};
+        std::optional<double> scale;
+        std::optional<double> offset;
+        std::optional<Coupling> coupling;
+    };
+
+    struct Waveform {
+        std::string source;
+        std::string preamble;
+        std::size_t points {};
+        std::size_t segments {};
+        std::vector<std::uint8_t> data;
+    };
 
 private:
     std::vector<int> channels_;
