@@ -11,16 +11,19 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <optional>
+#include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <asio/io_context.hpp>
-#include <asio/ip/tcp.hpp>
-
 #include "constellation/core/config/Configuration.hpp"
+#include "constellation/core/protocol/CSCP_definitions.hpp"
 #include "constellation/satellite/TransmitterSatellite.hpp"
+
+#include "SCPILink.hpp"
 
 class KeysightScopeSatellite final : public constellation::satellite::TransmitterSatellite {
 public:
@@ -67,14 +70,42 @@ private:
         std::string preamble;
         std::size_t points {};
         std::size_t segments {};
-        std::vector<std::uint8_t> data;
+        std::vector<std::uint8_t> data {};
     };
 
-private:
-    std::vector<int> channels_;
-    bool read_digital_channels_ {false};
-    std::size_t triggers_seen_;
+    /**
+     * @brief Exclusive access to the scope link, held until the object is destroyed
+     *
+     * Individual `link()->` calls can be used for a single transactions, or the object can be kept for a sequence that must
+     * not be interrupted. Do not call link() while holding it.
+     */
+    class LinkAccess {
+    public:
+        LinkAccess(std::mutex& mutex, SCPILink& link) : lock_(mutex), link_(&link) {}
+        SCPILink* operator->() const { return link_; }
+        SCPILink& operator*() const { return *link_; }
 
-    asio::io_context io_context_;
-    asio::ip::tcp::socket socket_;
+    private:
+        std::unique_lock<std::mutex> lock_;
+        SCPILink* link_;
+    };
+
+    LinkAccess link() { return {link_mutex_, link_}; }
+
+    /** Wait until the scope finished processing the acquisition (:PDER?), bounded by a timeout */
+    void wait_for_processing();
+
+    static Waveform fetch_waveform(SCPILink& scope, const std::string& source);
+
+private:
+    /** Waveform sources read out per acquisition, in block order */
+    std::vector<std::string> sources_;
+    std::size_t triggers_seen_ {};
+    /** An acquisition was armed with :SINGle and has not completed yet (accessed from run loop and stopping) */
+    bool acquisition_armed_ {};
+
+    std::string idn_;
+
+    std::mutex link_mutex_;
+    SCPILink link_;
 };
