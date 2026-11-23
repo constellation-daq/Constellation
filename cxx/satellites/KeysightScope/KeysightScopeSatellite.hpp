@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -92,8 +93,14 @@ private:
 
     LinkAccess link() { return {link_mutex_, link_}; }
 
-    /** Wait until the scope finished processing the acquisition (:PDER?), bounded by a timeout */
-    void wait_for_processing();
+    /** Wait until the scope finished processing the acquisition (:PDER?), returns false on timeout */
+    bool wait_for_processing(std::chrono::milliseconds timeout);
+
+    /**
+     * @brief Read the waveforms of all sources from the last acquisition
+     * @return Number of segments read out
+     */
+    std::size_t read_data();
 
     static Waveform fetch_waveform(SCPILink& scope, const std::string& source);
 

@@ -15,7 +15,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <format>
 #include <optional>
 #include <set>
@@ -345,68 +344,78 @@ void KeysightScopeSatellite::running(const std::stop_token& stop_token) {
         acquisition_armed_ = false;
 
         // The acquisition is complete, wait for waveforms to be ready
-        wait_for_processing();
-
-        // Read all sources and create DataRecord
-        auto data_record = newDataRecord(sources_.size());
-        std::vector<std::string> preambles {};
-        std::size_t segments = 0;
-        std::size_t points = 0;
-        for(const auto& source : sources_) {
-            // Waveform source, preamble and data have to be read without interruption
-            auto waveform = fetch_waveform(*link(), source);
-            if(waveform.segments == 0) {
-                LOG(INFO) << "No segments available for " << waveform.source << ", placing empty block";
-            }
-            preambles.emplace_back(std::move(waveform.preamble));
-            data_record.addBlock(std::move(waveform.data));
-
-            // These are the same for all waveforms
-            points = waveform.points;
-            segments = waveform.segments;
+        if(!wait_for_processing(5s)) {
+            LOG(WARNING) << "Processing of the acquisition not done after timeout, reading waveforms anyway";
         }
-        data_record.addTag("points", points);
-        data_record.addTag("segments", segments);
-        data_record.addTag("preambles", preambles);
 
-        sendDataRecord(std::move(data_record));
-
-        // Count the triggers that were actually read out
-        triggers_seen_ += segments;
-        STAT("TRG", triggers_seen_);
-        LOG(DEBUG) << "Read " << segments << " segments of " << points << " points from " << sources_.size()
-                   << " sources, triggers seen: " << triggers_seen_;
+        read_data();
     }
 }
 
-void KeysightScopeSatellite::wait_for_processing() {
-    constexpr auto PROCESSING_TIMEOUT = 5s;
+std::size_t KeysightScopeSatellite::read_data() {
+    // Read all sources and create DataRecord
+    auto data_record = newDataRecord(sources_.size());
+    std::vector<std::string> preambles {};
+    std::size_t segments = 0;
+    std::size_t points = 0;
+    for(const auto& source : sources_) {
+        // Waveform source, preamble and data have to be read without interruption
+        auto waveform = fetch_waveform(*link(), source);
+        if(waveform.segments == 0) {
+            LOG(INFO) << "No segments available for " << waveform.source << ", placing empty block";
+        }
+        preambles.emplace_back(std::move(waveform.preamble));
+        data_record.addBlock(std::move(waveform.data));
 
+        // These are the same for all waveforms
+        points = waveform.points;
+        segments = waveform.segments;
+    }
+    data_record.addTag("points", points);
+    data_record.addTag("segments", segments);
+    data_record.addTag("preambles", preambles);
+
+    sendDataRecord(std::move(data_record));
+
+    // Count the triggers that were actually read out
+    triggers_seen_ += segments;
+    STAT("TRG", triggers_seen_);
+    LOG(DEBUG) << "Read " << segments << " segments of " << points << " points from " << sources_.size()
+               << " sources, triggers seen: " << triggers_seen_;
+
+    return segments;
+}
+
+bool KeysightScopeSatellite::wait_for_processing(std::chrono::milliseconds timeout) {
     const auto start = std::chrono::steady_clock::now();
     while(link()->queryNumber<int>(":PDER?") == 0) {
-        if(std::chrono::steady_clock::now() - start > PROCESSING_TIMEOUT) {
-            LOG(WARNING) << "Processing of the acquisition not done after "
-                         << std::chrono::duration_cast<std::chrono::seconds>(PROCESSING_TIMEOUT).count()
-                         << "s, reading waveforms anyway";
-            break;
+        if(std::chrono::steady_clock::now() - start > timeout) {
+            return false;
         }
         std::this_thread::sleep_for(10ms);
     }
+    return true;
 }
 
 void KeysightScopeSatellite::stopping() {
 
-    // Stop acquisition
+    // Stop acquisition, an incomplete acquisition keeps the segments captured so far
     link()->send(":STOP");
 
-    std::size_t discarded {};
     if(acquisition_armed_) {
-        std::this_thread::sleep_for(500ms);
-        discarded = link()->queryNumber<std::size_t>(":WAVeform:SEGMented:COUNt?");
         acquisition_armed_ = false;
+
+        // Wait for the remaining segments to be processed
+        wait_for_processing(1s);
+
+        const auto segments = link()->queryNumber<std::size_t>(":WAVeform:SEGMented:COUNt?");
+        if(segments > 0) {
+            LOG(INFO) << "Reading out incomplete acquisition with " << segments << " segments";
+            read_data();
+        }
     }
-    LOG(STATUS) << "Read out " << triggers_seen_ << " triggers, discarded " << discarded
-                << " segments of the incomplete acquisition";
+
+    LOG(STATUS) << "Read out " << triggers_seen_ << " triggers";
 }
 
 KeysightScopeSatellite::Waveform KeysightScopeSatellite::fetch_waveform(SCPILink& scope, const std::string& source) {

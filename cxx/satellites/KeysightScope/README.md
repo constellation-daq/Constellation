@@ -11,7 +11,8 @@ category: "Oscilloscopes"
 This satellite controls a Keysight Infiniium oscilloscope via SCPI over a LAN socket connection and reads out waveforms
 acquired in segmented memory mode. Each received trigger fills one segment, and once all segments of an acquisition are
 filled and processed, the waveforms of all configured channels are read out and sent as a single data record, and the next
-acquisition is armed.
+acquisition is armed. When the run is stopped, the segments already captured by the incomplete acquisition are read out
+and sent as a final data record with fewer segments.
 
 The scope is configured from the satellite configuration, setting active input channels, the time base as well as acquisition
 and trigger settings. Settings not configured are left at their values set on the scope.
