@@ -9,39 +9,44 @@
 
 #include "KeysightScopeSatellite.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <format>
 #include <optional>
+#include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
-
-#include <asio.hpp>
-#include <asio/buffer.hpp>
-#include <asio/ip/address_v4.hpp>
-#include <asio/system_error.hpp>
-#include <asio/use_future.hpp>
 
 #include "constellation/core/config/Configuration.hpp"
 #include "constellation/core/config/exceptions.hpp"
 #include "constellation/core/log/log.hpp"
 #include "constellation/core/metrics/stat.hpp"
-#include "constellation/core/networking/asio_helpers.hpp"
 #include "constellation/core/protocol/CSCP_definitions.hpp"
 #include "constellation/core/utils/enum.hpp"
 #include "constellation/core/utils/string.hpp"
 #include "constellation/satellite/exceptions.hpp"
 #include "constellation/satellite/TransmitterSatellite.hpp"
 
+#include "SCPILink.hpp"
+
 using namespace constellation::satellite;
 using namespace constellation::config;
-using namespace constellation::networking;
 using namespace constellation::protocol;
 using namespace constellation::utils;
 using namespace std::chrono_literals;
 
 KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::string_view name, std::string_view version)
-    : TransmitterSatellite(type, name, version), socket_(io_context_) {
+    : TransmitterSatellite(type, name, version) {
     register_metric("TRG", "", "Number of triggers received in the current run");
 
     register_command("query",
@@ -58,7 +63,7 @@ KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::strin
                              throw SatelliteError("Query " + quote(command) +
                                                   " clears an event register used by the satellite and is not allowed");
                          }
-                         return send_recv(command);
+                         return link()->query(command);
                      });
 }
 
@@ -71,25 +76,22 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         throw InvalidValueError(config, "timeout", "needs to be larger than zero");
     }
 
-    // Close previous connection and connect anew
-    std::unique_lock io_lock {io_mutex_};
-    timeout_ = timeout;
-    disconnect();
-    connect(config, address, port);
-    io_lock.unlock();
+    // Hold the link for the entire configuration sequence
+    auto scope = link();
+    scope->connect(address, port, timeout);
 
     // Identify device
-    idn_ = send_recv("*IDN?");
+    idn_ = scope->query("*IDN?");
     LOG(INFO) << "Connected to Oscilloscope " << idn_;
 
     // Clear status and error queue, optionally start from the default setup
-    send("*CLS");
+    scope->send("*CLS");
     if(config.get<bool>("reset", false)) {
-        send("*RST");
-        send_recv("*OPC?");
+        scope->send("*RST");
+        scope->query("*OPC?");
     }
     // Responses must not carry command headers, they are parsed as plain values
-    send(":SYSTem:HEADer OFF");
+    scope->send(":SYSTem:HEADer OFF");
 
     sources_.clear();
 
@@ -123,19 +125,19 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     for(unsigned number = 1; number <= MAX_ANALOG_INPUTS; ++number) {
         const auto channel = ":CHANnel" + std::to_string(number);
         const auto it = std::ranges::find(channels, number, &AnalogChannel::number);
-        send(channel + ":DISPlay " + (it != channels.end() ? "ON" : "OFF"));
+        scope->send(channel + ":DISPlay " + (it != channels.end() ? "ON" : "OFF"));
         if(it == channels.end()) {
             continue;
         }
         const auto& [_, scale, offset, coupling] = *it;
         if(coupling.has_value()) {
-            send(channel + ":INPut " + std::string(enum_name(coupling.value())));
+            scope->send(channel + ":INPut " + std::string(enum_name(coupling.value())));
         }
         if(scale.has_value()) {
-            send(channel + ":SCALe " + std::format("{}", scale.value()));
+            scope->send(channel + ":SCALe " + std::format("{}", scale.value()));
         }
         if(offset.has_value()) {
-            send(channel + ":OFFSet " + std::format("{}", offset.value()));
+            scope->send(channel + ":OFFSet " + std::format("{}", offset.value()));
         }
         sources_.emplace_back("CHANnel" + std::to_string(number));
     }
@@ -154,18 +156,19 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         const auto digital_threshold = section.getOptional<double>("threshold");
 
         if(!digital_channels.empty()) {
-            send(":ENABle DIGital");
+            scope->send(":ENABle DIGital");
             for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
-                send(":DIGital" + std::to_string(number) + ":DISPlay " + (digital_channels.contains(number) ? "ON" : "OFF"));
+                scope->send(":DIGital" + std::to_string(number) + ":DISPlay " +
+                            (digital_channels.contains(number) ? "ON" : "OFF"));
             }
             if(digital_threshold.has_value()) {
                 // The threshold is set per pod: channels 0-7 are pod 1, channels 8-15 pod 2
                 const auto threshold = std::format("{}", digital_threshold.value());
                 if(*digital_channels.begin() < DIGITAL_CHANNELS / 2) {
-                    send(":DIGital0:THReshold " + threshold);
+                    scope->send(":DIGital0:THReshold " + threshold);
                 }
                 if(*digital_channels.rbegin() >= DIGITAL_CHANNELS / 2) {
-                    send(":DIGital8:THReshold " + threshold);
+                    scope->send(":DIGital8:THReshold " + threshold);
                 }
             }
         }
@@ -179,17 +182,17 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     }
 
     // Acquisition in segmented memory
-    send(":ACQuire:MODE SEGMented");
+    scope->send(":ACQuire:MODE SEGMented");
     auto& acquisition = config.getSection("acquisition");
     const auto segments = acquisition.get<std::uint64_t>("segments");
-    send(":ACQuire:SEGMented:COUNt " + std::to_string(segments));
+    scope->send(":ACQuire:SEGMented:COUNt " + std::to_string(segments));
     const auto points = acquisition.getOptional<std::uint64_t>("points");
     if(points.has_value()) {
-        send(":ACQuire:POINts:ANALog " + std::to_string(points.value()));
+        scope->send(":ACQuire:POINts:ANALog " + std::to_string(points.value()));
     }
     const auto sample_rate = acquisition.getOptional<double>("sample_rate");
     if(sample_rate.has_value()) {
-        send(":ACQuire:SRATe:ANALog " + std::format("{}", sample_rate.value()));
+        scope->send(":ACQuire:SRATe:ANALog " + std::format("{}", sample_rate.value()));
     }
 
     // Time base
@@ -198,15 +201,15 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
         const auto timebase_scale = section.getOptional<double>("scale");
         if(timebase_scale.has_value()) {
-            send(":TIMebase:SCALe " + std::format("{}", timebase_scale.value()));
+            scope->send(":TIMebase:SCALe " + std::format("{}", timebase_scale.value()));
         }
         const auto timebase_position = section.getOptional<double>("position");
         if(timebase_position.has_value()) {
-            send(":TIMebase:POSition " + std::format("{}", timebase_position.value()));
+            scope->send(":TIMebase:POSition " + std::format("{}", timebase_position.value()));
         }
         const auto timebase_reference = section.getOptional<TimebaseReference>("reference");
         if(timebase_reference.has_value()) {
-            send(":TIMebase:REFerence " + std::string(enum_name(timebase_reference.value())));
+            scope->send(":TIMebase:REFerence " + std::string(enum_name(timebase_reference.value())));
         }
     }
 
@@ -245,11 +248,11 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         }
 
         // Trigger: edge trigger if configured, and never auto-trigger without a trigger event
-        send(":TRIGger:MODE EDGE");
-        send(":TRIGger:EDGE:SOURce " + trigger_source);
+        scope->send(":TRIGger:MODE EDGE");
+        scope->send(":TRIGger:EDGE:SOURce " + trigger_source);
         const auto trigger_slope = section.getOptional<TriggerSlope>("slope");
         if(trigger_slope.has_value()) {
-            send(":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())));
+            scope->send(":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())));
         }
 
         const auto trigger_level = section.getOptional<double>("level");
@@ -258,31 +261,31 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
                 section, {"source", "level"}, "digital channels trigger at the threshold of the digital section");
         }
         if(trigger_level.has_value()) {
-            send(":TRIGger:LEVel " + trigger_source + "," + std::format("{}", trigger_level.value()));
+            scope->send(":TRIGger:LEVel " + trigger_source + "," + std::format("{}", trigger_level.value()));
         }
 
-        send(":TRIGger:SWEep TRIGgered");
+        scope->send(":TRIGger:SWEep TRIGgered");
     }
 
     // Waveform setup: 16-bit little-endian, blocked transfer
-    send(":WAVeform:FORMat WORD");
-    send(":WAVeform:BYTeorder LSBFirst");
-    send(":WAVeform:STReaming OFF");
-    send(":WAVeform:SEGMented:ALL ON");
+    scope->send(":WAVeform:FORMat WORD");
+    scope->send(":WAVeform:BYTeorder LSBFirst");
+    scope->send(":WAVeform:STReaming OFF");
+    scope->send(":WAVeform:SEGMented:ALL ON");
 
     const auto extra_commands = config.getArray<std::string>("extra_commands", {});
     for(const auto& command : extra_commands) {
         if(command.empty() || command.find('?') != std::string::npos) {
             throw InvalidValueError(config, "extra_commands", "commands must not be empty or contain queries");
         }
-        send(command);
+        scope->send(command);
     }
 
     // Wait until all commands are executed, then check that none of them failed
-    send_recv("*OPC?");
+    scope->query("*OPC?");
 
     for(std::size_t i = 0; i < MAX_ERROR_QUEUE; ++i) {
-        const auto response = send_recv(":SYSTem:ERRor? STRing");
+        const auto response = scope->query(":SYSTem:ERRor? STRing");
         int code {};
         std::string_view value {response};
         if(value.starts_with('+')) {
