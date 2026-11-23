@@ -212,8 +212,9 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         throw SatelliteError("No channels configured, add a `channel<N>` or a `digital` section to the configuration");
     }
 
-    // Acquisition in segmented memory
+    // Acquisition in segmented memory, switch interpolation off
     scope->send(":ACQuire:MODE SEGMented");
+    scope->send(":ACQuire:INTerpolate OFF");
     auto& acquisition = config.getSection("acquisition");
     const auto segments = acquisition.get<std::uint64_t>("segments");
     configure(*scope, ":ACQuire:SEGMented:COUNt " + std::to_string(segments), config, "segments");
