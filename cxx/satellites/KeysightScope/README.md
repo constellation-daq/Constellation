@@ -56,6 +56,7 @@ Basic settings for the acquisition of waveforms.
 
 Each analog channel to read out is configured with a `channel<N>` section, where `N` is the channel number. The section
 may be empty to keep the scope settings of the channel. All analog channels without a section are switched off.
+The number of analog inputs is detected when initializing from the channel commands the scope accepts.
 
 | Parameter | Description | Type | Default Value |
 |-----------|-------------|------|---------------|

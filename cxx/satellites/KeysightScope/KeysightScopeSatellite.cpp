@@ -82,6 +82,15 @@ std::vector<std::string> KeysightScopeSatellite::command_errors(SCPILink& scope,
     return errors;
 }
 
+void KeysightScopeSatellite::configure(SCPILink& scope,
+                                       const std::string& command,
+                                       const Section& section,
+                                       std::string_view key) {
+    if(const auto errors = command_errors(scope, command); !errors.empty()) {
+        throw InvalidValueError(section, key, "oscilloscope rejected " + quote(command) + ": " + range_to_string(errors));
+    }
+}
+
 void KeysightScopeSatellite::initializing(Configuration& config) {
     constexpr unsigned MAX_ANALOG_INPUTS = 64;
     constexpr unsigned DIGITAL_CHANNELS = 16;
@@ -142,19 +151,19 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
         const auto& section = config.getSection(key);
         const auto channel = ":CHANnel" + std::to_string(number);
-        scope->send(channel + ":DISPlay ON");
+        configure(*scope, channel + ":DISPlay ON", config, key);
 
         const auto coupling = section.getOptional<Coupling>("coupling");
         if(coupling.has_value()) {
-            scope->send(channel + ":INPut " + std::string(enum_name(coupling.value())));
+            configure(*scope, channel + ":INPut " + std::string(enum_name(coupling.value())), section, "coupling");
         }
         const auto scale = section.getOptional<double>("scale");
         if(scale.has_value()) {
-            scope->send(channel + ":SCALe " + std::to_string(scale.value()));
+            configure(*scope, channel + ":SCALe " + std::to_string(scale.value()), section, "scale");
         }
         const auto offset = section.getOptional<double>("offset");
         if(offset.has_value()) {
-            scope->send(channel + ":OFFSet " + std::to_string(offset.value()));
+            configure(*scope, channel + ":OFFSet " + std::to_string(offset.value()), section, "offset");
         }
         sources_.emplace_back("CHANnel" + std::to_string(number));
     }
@@ -170,26 +179,27 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         if(*digital_channels.rbegin() >= DIGITAL_CHANNELS) {
             throw InvalidValueError(section, "channels", "digital channel numbers need to be between 0 and 15");
         }
+
+        if(const auto errors = command_errors(*scope, ":ENABle DIGital"); !errors.empty()) {
+            throw SatelliteError("Oscilloscope has no digital channels: " + range_to_string(errors));
+        }
+
+        for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
+            configure(*scope,
+                      ":DIGital" + std::to_string(number) + ":DISPlay " + (digital_channels.contains(number) ? "ON" : "OFF"),
+                      section,
+                      "channels");
+        }
+
         const auto digital_threshold = section.getOptional<double>("threshold");
-
-        if(!digital_channels.empty()) {
-            if(const auto errors = command_errors(*scope, ":ENABle DIGital"); !errors.empty()) {
-                throw SatelliteError("Oscilloscope has no digital channels: " + range_to_string(errors));
+        if(digital_threshold.has_value()) {
+            // The threshold is set per pod: channels 0-7 are pod 1, channels 8-15 pod 2
+            const auto threshold = std::to_string(digital_threshold.value());
+            if(*digital_channels.begin() < DIGITAL_CHANNELS / 2) {
+                configure(*scope, ":DIGital0:THReshold " + threshold, section, "threshold");
             }
-
-            for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
-                scope->send(":DIGital" + std::to_string(number) + ":DISPlay " +
-                            (digital_channels.contains(number) ? "ON" : "OFF"));
-            }
-            if(digital_threshold.has_value()) {
-                // The threshold is set per pod: channels 0-7 are pod 1, channels 8-15 pod 2
-                const auto threshold = std::to_string(digital_threshold.value());
-                if(*digital_channels.begin() < DIGITAL_CHANNELS / 2) {
-                    scope->send(":DIGital0:THReshold " + threshold);
-                }
-                if(*digital_channels.rbegin() >= DIGITAL_CHANNELS / 2) {
-                    scope->send(":DIGital8:THReshold " + threshold);
-                }
+            if(*digital_channels.rbegin() >= DIGITAL_CHANNELS / 2) {
+                configure(*scope, ":DIGital8:THReshold " + threshold, section, "threshold");
             }
         }
     }
@@ -205,14 +215,14 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     scope->send(":ACQuire:MODE SEGMented");
     auto& acquisition = config.getSection("acquisition");
     const auto segments = acquisition.get<std::uint64_t>("segments");
-    scope->send(":ACQuire:SEGMented:COUNt " + std::to_string(segments));
+    configure(*scope, ":ACQuire:SEGMented:COUNt " + std::to_string(segments), config, "segments");
     const auto points = acquisition.getOptional<std::uint64_t>("points");
     if(points.has_value()) {
-        scope->send(":ACQuire:POINts:ANALog " + std::to_string(points.value()));
+        configure(*scope, ":ACQuire:POINts:ANALog " + std::to_string(points.value()), config, "points");
     }
     const auto sample_rate = acquisition.getOptional<double>("sample_rate");
     if(sample_rate.has_value()) {
-        scope->send(":ACQuire:SRATe:ANALog " + std::to_string(sample_rate.value()));
+        configure(*scope, ":ACQuire:SRATe:ANALog " + std::to_string(sample_rate.value()), config, "sample_rate");
     }
 
     // Time base
@@ -221,15 +231,16 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
         const auto timebase_scale = section.getOptional<double>("scale");
         if(timebase_scale.has_value()) {
-            scope->send(":TIMebase:SCALe " + std::to_string(timebase_scale.value()));
+            configure(*scope, ":TIMebase:SCALe " + std::to_string(timebase_scale.value()), config, "scale");
         }
         const auto timebase_position = section.getOptional<double>("position");
         if(timebase_position.has_value()) {
-            scope->send(":TIMebase:POSition " + std::to_string(timebase_position.value()));
+            configure(*scope, ":TIMebase:POSition " + std::to_string(timebase_position.value()), config, "position");
         }
         const auto timebase_reference = section.getOptional<TimebaseReference>("reference");
         if(timebase_reference.has_value()) {
-            scope->send(":TIMebase:REFerence " + std::string(enum_name(timebase_reference.value())));
+            configure(
+                *scope, ":TIMebase:REFerence " + std::string(enum_name(timebase_reference.value())), config, "reference");
         }
     }
 
@@ -269,10 +280,10 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
         // Trigger: edge trigger if configured, and never auto-trigger without a trigger event
         scope->send(":TRIGger:MODE EDGE");
-        scope->send(":TRIGger:EDGE:SOURce " + trigger_source);
+        configure(*scope, ":TRIGger:EDGE:SOURce " + trigger_source, section, "source");
         const auto trigger_slope = section.getOptional<TriggerSlope>("slope");
         if(trigger_slope.has_value()) {
-            scope->send(":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())));
+            configure(*scope, ":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())), section, "slope");
         }
 
         const auto trigger_level = section.getOptional<double>("level");
@@ -281,7 +292,8 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
                 section, {"source", "level"}, "digital channels trigger at the threshold of the digital section");
         }
         if(trigger_level.has_value()) {
-            scope->send(":TRIGger:LEVel " + trigger_source + "," + std::to_string(trigger_level.value()));
+            configure(
+                *scope, ":TRIGger:LEVel " + trigger_source + "," + std::to_string(trigger_level.value()), section, "level");
         }
 
         scope->send(":TRIGger:SWEep TRIGgered");
@@ -298,7 +310,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         if(command.empty() || command.find('?') != std::string::npos) {
             throw InvalidValueError(config, "extra_commands", "commands must not be empty or contain queries");
         }
-        scope->send(command);
+        configure(*scope, command, config, "extra_commands");
     }
 
     // Wait until all commands are executed, then check that none of them failed

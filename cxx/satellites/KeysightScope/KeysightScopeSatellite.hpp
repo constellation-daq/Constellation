@@ -97,6 +97,12 @@ private:
     /** Wait until the scope finished processing the acquisition (:PDER?), returns false on timeout */
     bool wait_for_processing(std::chrono::milliseconds timeout);
 
+    /** Send a configuration command for a configuration key, throws an InvalidValueError for the key if rejected */
+    static void configure(SCPILink& scope,
+                          const std::string& command,
+                          const constellation::config::Section& section,
+                          std::string_view key);
+
     /**
      * @brief Read the waveforms of all sources from the last acquisition
      * @return Number of segments read out
