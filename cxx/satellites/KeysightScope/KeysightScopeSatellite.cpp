@@ -46,6 +46,9 @@ using namespace std::chrono_literals;
 KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::string_view name, std::string_view version)
     : TransmitterSatellite(type, name, version) {
     register_metric("TRG", "", "Number of triggers received in the current run");
+    register_metric("ACQ_TIME", "s", "Time from arming the scope until all segments of the acquisition were filled");
+    register_metric("TRIGGER_RATE", "Hz", "Segments of the last acquisition divided by its acquisition time");
+    register_metric("DEAD_TIME", "%", "Fraction of the last acquisition cycle spent reading out, blocking triggers");
 
     register_command("query",
                      "Query the oscilloscope with the provided command.",
@@ -341,13 +344,23 @@ void KeysightScopeSatellite::running(const std::stop_token& stop_token) {
         }
 
         acquisition_armed_ = false;
+        const auto acquisition_done = std::chrono::steady_clock::now();
 
         // The acquisition is complete, wait for waveforms to be ready
         if(!wait_for_processing(5s)) {
             LOG(WARNING) << "Processing of the acquisition not done after timeout, reading waveforms anyway";
         }
 
-        read_data();
+        const auto segments = read_data();
+        const auto readout_done = std::chrono::steady_clock::now();
+
+        // Timing of this acquisition cycle
+        const std::chrono::duration<double> acquisition_time = acquisition_done - scope_acq_start;
+        const std::chrono::duration<double> processing_time = readout_done - acquisition_done;
+        const auto cycle_time = acquisition_time + processing_time;
+        STAT("ACQ_TIME", acquisition_time.count());
+        STAT_IF("TRIGGER_RATE", acquisition_time.count() > 0., static_cast<double>(segments) / acquisition_time.count());
+        STAT_IF("DEAD_TIME", cycle_time.count() > 0., 100. * (processing_time) / (cycle_time));
     }
 }
 

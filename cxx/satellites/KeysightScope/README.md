@@ -123,6 +123,12 @@ level = -0.02
 | Metric | Description | Value Type | Interval |
 |--------|-------------|------------|----------|
 | `TRG` | Number of triggers (segments) read out in the current run | Integer | on every readout |
+| `TRIGGER_RATE` | Segments of the last acquisition divided by its acquisition time, in Hz | Float | on every complete acquisition |
+| `ACQ_TIME` | Time from arming the scope until all segments were filled, in seconds | Float | on every complete acquisition |
+| `DEAD_TIME` | Share of the acquisition cycle spent reading out, during which the scope cannot trigger, in percent | Float | on every complete acquisition |
+
+The acquisition time, and therefore `TRIGGER_RATE` and `DEAD_TIME`, has the resolution of the 50 ms interval in which
+the oscilloscope is polled for a completed acquisition.
 
 ## Custom Commands
 
