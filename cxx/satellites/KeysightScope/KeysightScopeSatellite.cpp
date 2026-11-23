@@ -197,9 +197,9 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         sources_.emplace_back("PODALL");
     }
 
-    // if(channels.empty() && digital_channels.empty()) {
-    // throw SatelliteError("No channels configured, add a `channel<N>` or a `digital` section to the configuration");
-    // }
+    if(sources_.empty()) {
+        throw SatelliteError("No channels configured, add a `channel<N>` or a `digital` section to the configuration");
+    }
 
     // Acquisition in segmented memory
     scope->send(":ACQuire:MODE SEGMented");
