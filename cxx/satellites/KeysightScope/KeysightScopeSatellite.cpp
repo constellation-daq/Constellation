@@ -97,7 +97,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
     const auto address = config.get<std::string>("address");
     const auto port = config.get<std::uint16_t>("port", 5025);
-    const auto timeout = config.get<std::chrono::milliseconds>("timeout", 1000ms);
+    const auto timeout = config.get<std::chrono::milliseconds>("timeout", 5000ms);
     if(timeout <= 0ms) {
         throw InvalidValueError(config, "timeout", "needs to be larger than zero");
     }

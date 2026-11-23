@@ -25,7 +25,7 @@ The satellite uses the Infiniium command set and supports the Infiniium DSO and 
 |-----------|-------------|------|---------------|
 | `address` | Host name or IP address of the oscilloscope | String | - |
 | `port` | SCPI socket port | Unsigned 16-bit integer | `5025` |
-| `timeout` | Timeout for each communication with the scope in milliseconds | Unsigned integer | `1000` |
+| `timeout` | Timeout for each communication with the scope in milliseconds | Unsigned integer | `5000` |
 | `reset` | Reset the scope to its default setup (`*RST`) before applying the configuration | Bool | `false` |
 | `acquisition` | Section with the acquisition settings | Section | - |
 | `timebase` | Optional section with the time base settings | Section | - |
