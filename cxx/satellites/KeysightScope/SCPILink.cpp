@@ -23,11 +23,9 @@
 
 #include <asio/buffer.hpp>
 #include <asio/buffers_iterator.hpp>
-#include <asio/completion_condition.hpp>
 #include <asio/connect.hpp>
 #include <asio/error_code.hpp>
 #include <asio/ip/resolver_base.hpp>
-#include <asio/read.hpp>
 #include <asio/read_until.hpp>
 #include <asio/write.hpp>
 
@@ -200,13 +198,16 @@ std::vector<std::uint8_t> SCPILink::queryBlock(std::string_view command) {
 }
 
 void SCPILink::fill_buffer(std::string_view command, std::size_t bytes) {
+    // Upper limit for a single read into the buffer
     constexpr std::size_t READ_CHUNK_SIZE {1024UL * 1024UL};
 
+    // Each read completes as soon as any data arrived, so the timeout applies to periods without data rather than to the
+    // transfer of a whole chunk. Instruments can send large responses slowly, e.g. when interpolating during the transfer.
     while(read_buffer_.size() < bytes) {
-        const auto chunk = std::min(bytes - read_buffer_.size(), READ_CHUNK_SIZE);
-        run("receive response to " + quote(command), [&](auto handler) {
-            asio::async_read(socket_, read_buffer_, asio::transfer_at_least(chunk), std::move(handler));
-        });
+        const auto buffer = read_buffer_.prepare(std::min(bytes - read_buffer_.size(), READ_CHUNK_SIZE));
+        const auto received = run("receive response to " + quote(command),
+                                  [&](auto handler) { socket_.async_read_some(buffer, std::move(handler)); });
+        read_buffer_.commit(received);
     }
 }
 
