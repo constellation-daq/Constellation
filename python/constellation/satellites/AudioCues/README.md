@@ -83,8 +83,9 @@ Such encoded audio sequences can be generated using:
 
 ```python
 import base64, sys
-data = open('myfile.wav', 'rb').read()
-sys.stdout.write('data:audio/wav;base64,' + base64.b64encode(data).decode())
+
+data = open("myfile.wav", "rb").read()
+sys.stdout.write("data:audio/wav;base64," + base64.b64encode(data).decode())
 ```
 
 ### Playback Duration Limit
