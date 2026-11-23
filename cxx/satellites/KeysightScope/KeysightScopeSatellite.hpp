@@ -91,6 +91,16 @@ private:
 
     LinkAccess link() { return {link_mutex_, link_}; }
 
+    /**
+     * @brief Send a command and return the errors the scope reports for it, empty if it was accepted
+     *
+     * @param scope SCPI link to the scope
+     * @param command command to be sent
+     *
+     * @return Vector with error messages from the scope
+     */
+    static std::vector<std::string> command_errors(SCPILink& scope, const std::string& command);
+
     /** Wait until the scope finished processing the acquisition (:PDER?), returns false on timeout */
     bool wait_for_processing(std::chrono::milliseconds timeout);
 
@@ -103,10 +113,11 @@ private:
     static Waveform fetch_waveform(SCPILink& scope, const std::string& source);
 
 private:
-    /** Waveform sources read out per acquisition, in block order */
+    /* Waveform sources read out per acquisition, in block order */
     std::vector<std::string> sources_;
+    /* Recorded triggers */
     std::size_t triggers_seen_ {};
-    /** An acquisition was armed with :SINGle and has not completed yet (accessed from run loop and stopping) */
+    /* An acquisition was armed with :SINGle and has not completed yet (accessed from run loop and stopping) */
     bool acquisition_armed_ {};
 
     std::string idn_;

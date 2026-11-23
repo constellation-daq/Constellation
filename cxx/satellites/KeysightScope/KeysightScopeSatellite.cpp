@@ -73,8 +73,17 @@ KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::strin
                      [this]() { return link()->queryErrors(); });
 }
 
+std::vector<std::string> KeysightScopeSatellite::command_errors(SCPILink& scope, const std::string& command) {
+    scope.send(command);
+    auto errors = scope.queryErrors();
+    if(!errors.empty()) {
+        LOG(DEBUG) << "Oscilloscope rejected " << quote(command) << ": " << range_to_string(errors);
+    }
+    return errors;
+}
+
 void KeysightScopeSatellite::initializing(Configuration& config) {
-    constexpr unsigned MAX_ANALOG_INPUTS = 8;
+    constexpr unsigned MAX_ANALOG_INPUTS = 64;
     constexpr unsigned DIGITAL_CHANNELS = 16;
 
     const auto address = config.get<std::string>("address");
@@ -101,6 +110,17 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     // Responses must not carry command headers, they are parsed as plain values
     scope->send(":SYSTem:HEADer OFF");
 
+    // Detect the number of analog inputs by pinging them and switching all off
+    std::size_t analog_inputs = 0;
+    while(analog_inputs < MAX_ANALOG_INPUTS &&
+          command_errors(*scope, ":CHANnel" + std::to_string(analog_inputs + 1) + ":DISPlay OFF").empty()) {
+        ++analog_inputs;
+    }
+    if(analog_inputs == 0) {
+        throw SatelliteError("Oscilloscope rejected the commands for all analog channels");
+    }
+    LOG(INFO) << "Detected " << analog_inputs << " analog inputs";
+
     sources_.clear();
 
     // Analog channels
@@ -117,9 +137,8 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
             throw InvalidKeyError(config, key, "expected `channel<N>` with the channel number N");
         }
 
-        if(number < 1 || number > MAX_ANALOG_INPUTS) {
-            throw InvalidKeyError(
-                config, key, "channel number needs to be between 1 and " + std::to_string(MAX_ANALOG_INPUTS));
+        if(number < 1 || number > analog_inputs) {
+            throw InvalidKeyError(config, key, "channel number needs to be between 1 and " + std::to_string(analog_inputs));
         }
         const auto& section = config.getSection(key);
         channels.push_back({.number = number,
@@ -130,14 +149,10 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     std::ranges::sort(channels, {}, &AnalogChannel::number);
 
     // Analog channels
-    for(unsigned number = 1; number <= MAX_ANALOG_INPUTS; ++number) {
+    for(const auto& [number, scale, offset, coupling] : channels) {
         const auto channel = ":CHANnel" + std::to_string(number);
-        const auto it = std::ranges::find(channels, number, &AnalogChannel::number);
-        scope->send(channel + ":DISPlay " + (it != channels.end() ? "ON" : "OFF"));
-        if(it == channels.end()) {
-            continue;
-        }
-        const auto& [_, scale, offset, coupling] = *it;
+        scope->send(channel + ":DISPlay ON");
+
         if(coupling.has_value()) {
             scope->send(channel + ":INPut " + std::string(enum_name(coupling.value())));
         }
@@ -164,7 +179,10 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         const auto digital_threshold = section.getOptional<double>("threshold");
 
         if(!digital_channels.empty()) {
-            scope->send(":ENABle DIGital");
+            if(const auto errors = command_errors(*scope, ":ENABle DIGital"); !errors.empty()) {
+                throw SatelliteError("Oscilloscope has no digital channels: " + range_to_string(errors));
+            }
+
             for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
                 scope->send(":DIGital" + std::to_string(number) + ":DISPlay " +
                             (digital_channels.contains(number) ? "ON" : "OFF"));
@@ -242,7 +260,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         std::string trigger_source;
         const auto analog = number_of("CHANNEL");
         const auto digital_channel = number_of("DIGITAL");
-        if(analog.has_value() && analog.value() >= 1 && analog.value() <= MAX_ANALOG_INPUTS) {
+        if(analog.has_value() && analog.value() >= 1 && analog.value() <= analog_inputs) {
             trigger_source = "CHANnel" + std::to_string(analog.value());
         } else if(digital_channel.has_value() && digital_channel.value() < DIGITAL_CHANNELS) {
             if(digital_channels.empty()) {
