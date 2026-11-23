@@ -9,6 +9,7 @@ satellite_type = 'KeysightScope'
 
 satellite_sources = files(
   'KeysightScopeSatellite.cpp',
+  'SCPILink.cpp',
 )
 
 # Asio used for IP communication
