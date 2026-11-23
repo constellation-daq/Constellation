@@ -2,7 +2,7 @@
  * @file
  * @brief Implementation of the Keysight Oscilloscope satellite
  *
- * @copyright Copyright (c) 2024 DESY and the Constellation authors.
+ * @copyright Copyright (c) 2026 DESY and the Constellation authors.
  * This software is distributed under the terms of the EUPL-1.2 License, copied verbatim in the file "LICENSE.md".
  * SPDX-License-Identifier: EUPL-1.2
  */
@@ -28,6 +28,9 @@
 #include "constellation/core/metrics/stat.hpp"
 #include "constellation/core/networking/asio_helpers.hpp"
 #include "constellation/core/protocol/CSCP_definitions.hpp"
+#include "constellation/core/utils/enum.hpp"
+#include "constellation/core/utils/string.hpp"
+#include "constellation/satellite/exceptions.hpp"
 #include "constellation/satellite/TransmitterSatellite.hpp"
 
 using namespace constellation::satellite;
@@ -45,10 +48,17 @@ KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::strin
                      "Query the oscilloscope with the provided command.",
                      CSCP::states_except({CSCP::State::NEW, CSCP::State::initializing, CSCP::State::ERROR}),
                      [this](const std::string& command) {
-                         if(!command.empty() && command.back() == '?') {
-                             return send_recv(command);
+                         if(command.empty() || command.back() != '?') {
+                             throw SatelliteError("Invalid scope query " + quote(command) + ", needs to end with " +
+                                                  "?"_quote);
                          }
-                         throw SatelliteError("Invalid scope query " + quote(command) + ", needs to end with " + "?"_quote);
+                         // Disallow reading the event registers since it clears them
+                         const auto header = transform(command.starts_with(':') ? command.substr(1) : command, ::toupper);
+                         if(header == "ADER?" || header == "PDER?") {
+                             throw SatelliteError("Query " + quote(command) +
+                                                  " clears an event register used by the satellite and is not allowed");
+                         }
+                         return send_recv(command);
                      });
 }
 
