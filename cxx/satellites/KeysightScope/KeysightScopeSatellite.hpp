@@ -14,14 +14,12 @@
 #include <cstdint>
 #include <mutex>
 #include <optional>
-#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "constellation/core/config/Configuration.hpp"
-#include "constellation/core/protocol/CSCP_definitions.hpp"
 #include "constellation/satellite/TransmitterSatellite.hpp"
 
 #include "SCPILink.hpp"
@@ -71,7 +69,7 @@ private:
         std::string preamble;
         std::size_t points {};
         std::size_t segments {};
-        std::vector<std::uint8_t> data {};
+        std::vector<std::uint8_t> data {}; // NOLINT(readability-redundant-member-init)
     };
 
     /**

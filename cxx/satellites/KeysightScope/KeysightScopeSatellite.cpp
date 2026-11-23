@@ -15,7 +15,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <set>
 #include <stop_token>
@@ -135,10 +134,10 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
             scope->send(channel + ":INPut " + std::string(enum_name(coupling.value())));
         }
         if(scale.has_value()) {
-            scope->send(channel + ":SCALe " + std::format("{}", scale.value()));
+            scope->send(channel + ":SCALe " + std::to_string(scale.value()));
         }
         if(offset.has_value()) {
-            scope->send(channel + ":OFFSet " + std::format("{}", offset.value()));
+            scope->send(channel + ":OFFSet " + std::to_string(offset.value()));
         }
         sources_.emplace_back("CHANnel" + std::to_string(number));
     }
@@ -164,7 +163,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
             }
             if(digital_threshold.has_value()) {
                 // The threshold is set per pod: channels 0-7 are pod 1, channels 8-15 pod 2
-                const auto threshold = std::format("{}", digital_threshold.value());
+                const auto threshold = std::to_string(digital_threshold.value());
                 if(*digital_channels.begin() < DIGITAL_CHANNELS / 2) {
                     scope->send(":DIGital0:THReshold " + threshold);
                 }
@@ -193,7 +192,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     }
     const auto sample_rate = acquisition.getOptional<double>("sample_rate");
     if(sample_rate.has_value()) {
-        scope->send(":ACQuire:SRATe:ANALog " + std::format("{}", sample_rate.value()));
+        scope->send(":ACQuire:SRATe:ANALog " + std::to_string(sample_rate.value()));
     }
 
     // Time base
@@ -202,11 +201,11 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
         const auto timebase_scale = section.getOptional<double>("scale");
         if(timebase_scale.has_value()) {
-            scope->send(":TIMebase:SCALe " + std::format("{}", timebase_scale.value()));
+            scope->send(":TIMebase:SCALe " + std::to_string(timebase_scale.value()));
         }
         const auto timebase_position = section.getOptional<double>("position");
         if(timebase_position.has_value()) {
-            scope->send(":TIMebase:POSition " + std::format("{}", timebase_position.value()));
+            scope->send(":TIMebase:POSition " + std::to_string(timebase_position.value()));
         }
         const auto timebase_reference = section.getOptional<TimebaseReference>("reference");
         if(timebase_reference.has_value()) {
@@ -262,7 +261,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
                 section, {"source", "level"}, "digital channels trigger at the threshold of the digital section");
         }
         if(trigger_level.has_value()) {
-            scope->send(":TRIGger:LEVel " + trigger_source + "," + std::format("{}", trigger_level.value()));
+            scope->send(":TRIGger:LEVel " + trigger_source + "," + std::to_string(trigger_level.value()));
         }
 
         scope->send(":TRIGger:SWEep TRIGgered");

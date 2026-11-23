@@ -40,10 +40,10 @@ using namespace constellation::utils;
 
 SCPILink::SCPILink() : socket_(io_context_) {}
 
-template <typename F> std::size_t SCPILink::run(std::string_view what, F&& initiate) {
+template <typename F> std::size_t SCPILink::run(std::string_view what, F&& call) {
     std::optional<asio::error_code> error {};
     std::size_t transferred {};
-    std::forward<F>(initiate)([&](const asio::error_code& ec, std::size_t bytes) {
+    std::forward<F>(call)([&](const asio::error_code& ec, std::size_t bytes) {
         error = ec;
         transferred = bytes;
     });
