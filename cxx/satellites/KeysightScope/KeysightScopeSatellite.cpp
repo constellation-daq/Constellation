@@ -9,7 +9,6 @@
 
 #include "KeysightScopeSatellite.hpp"
 
-#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -356,19 +355,17 @@ void KeysightScopeSatellite::running(const std::stop_token& stop_token) {
             scope_acq_start = std::chrono::steady_clock::now();
         }
 
-        // Check if we got triggered
+        // Check if we have enough segments, otherwise sleep and check again
         const std::chrono::duration<double> waiting = std::chrono::steady_clock::now() - scope_acq_start;
         LOG(TRACE) << "Acquiring segments, waiting for " << waiting.count() << "s";
-        if(link()->queryNumber<int>(":ADER?") == 0) { // not enough segments
-            // Sleep and try again
-            std::this_thread::sleep_for(50ms);
+        if(link()->queryNumber<int>(":ADER?") == 0) {
+            std::this_thread::sleep_for(10ms);
             continue;
         }
 
+        // The acquisition is complete, wait for waveforms to be ready
         acquisition_armed_ = false;
         const auto acquisition_done = std::chrono::steady_clock::now();
-
-        // The acquisition is complete, wait for waveforms to be ready
         if(!wait_for_processing(5s)) {
             LOG(WARNING) << "Processing of the acquisition not done after timeout, reading waveforms anyway";
         }
