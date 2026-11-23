@@ -1,7 +1,7 @@
 ---
 # SPDX-FileCopyrightText: 2026 DESY and the Constellation authors
 # SPDX-License-Identifier: CC-BY-4.0 OR EUPL-1.2
-title: "KeysightScope"
+title: "Keysight Infiniium"
 description: "Satellite reading segmented waveforms from Keysight Infiniium oscilloscopes"
 category: "Oscilloscopes"
 ---
