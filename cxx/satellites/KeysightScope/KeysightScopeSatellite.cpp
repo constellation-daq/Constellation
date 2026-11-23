@@ -37,8 +37,8 @@ using namespace constellation::protocol;
 using namespace constellation::utils;
 using namespace std::chrono_literals;
 
-KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::string_view name)
-    : TransmitterSatellite(type, name), socket_(io_context_) {
+KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::string_view name, std::string_view version)
+    : TransmitterSatellite(type, name, version), socket_(io_context_) {
     register_metric("TRG", "", "Number of triggers received in the current run");
 
     register_command("query",
