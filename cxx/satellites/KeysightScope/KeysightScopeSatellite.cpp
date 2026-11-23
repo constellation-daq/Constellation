@@ -63,51 +63,241 @@ KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::strin
 }
 
 void KeysightScopeSatellite::initializing(Configuration& config) {
-    const auto address_str = config.get<std::string>("address");
-    const auto port = config.get<std::uint16_t>("port", 5025);
 
-    asio::ip::address_v4 address;
-    try {
-        address = asio::ip::make_address_v4(address_str);
-    } catch(const asio::system_error& error) {
-        throw InvalidValueError(config, "address", error.what());
+    const auto address = config.get<std::string>("address");
+    const auto port = config.get<std::uint16_t>("port", 5025);
+    const auto timeout = config.get<std::chrono::milliseconds>("timeout", 1000ms);
+    if(timeout <= 0ms) {
+        throw InvalidValueError(config, "timeout", "needs to be larger than zero");
     }
 
-    LOG(INFO) << "Connecting to " << to_uri(address, port);
-    const asio::ip::tcp::endpoint endpoint = {address, port};
-    socket_.connect(endpoint);
-    // socket_.bind(endpoint); // TODO(stephan.lachnit): rethrow
+    // Close previous connection and connect anew
+    std::unique_lock io_lock {io_mutex_};
+    timeout_ = timeout;
+    disconnect();
+    connect(config, address, port);
+    io_lock.unlock();
 
     // Identify device
-    const auto idn = send_recv("*IDN?");
-    LOG(INFO) << "Connected to Oscilloscope " << idn;
+    idn_ = send_recv("*IDN?");
+    LOG(INFO) << "Connected to Oscilloscope " << idn_;
 
-    // Send configuration to scope
-    const auto params = config.getArray<std::string>("params");
-    for(const auto& param : params) {
-        if(!param.empty() && param[0] != '#') {
-            send(param);
+    // Clear status and error queue, optionally start from the default setup
+    send("*CLS");
+    if(config.get<bool>("reset", false)) {
+        send("*RST");
+        send_recv("*OPC?");
+    }
+    // Responses must not carry command headers, they are parsed as plain values
+    send(":SYSTem:HEADer OFF");
+
+    sources_.clear();
+
+    // Analog channels
+    std::vector<AnalogChannel> channels;
+    for(const auto& key : config.getKeys()) {
+        if(!key.starts_with("channel")) {
+            continue;
+        }
+
+        unsigned number {};
+        const auto suffix = std::string_view(key).substr(std::string_view("channel").size());
+        const auto [ptr, ec] = std::from_chars(suffix.data(), suffix.data() + suffix.size(), number);
+        if(suffix.empty() || ec != std::errc() || ptr != suffix.data() + suffix.size()) {
+            throw InvalidKeyError(config, key, "expected `channel<N>` with the channel number N");
+        }
+
+        if(number < 1 || number > MAX_ANALOG_INPUTS) {
+            throw InvalidKeyError(
+                config, key, "channel number needs to be between 1 and " + std::to_string(MAX_ANALOG_INPUTS));
+        }
+        const auto& section = config.getSection(key);
+        channels.push_back({.number = number,
+                            .scale = section.getOptional<double>("scale"), // FIXME positive
+                            .offset = section.getOptional<double>("offset"),
+                            .coupling = section.getOptional<Coupling>("coupling")});
+    }
+    std::ranges::sort(channels, {}, &AnalogChannel::number);
+
+    // Analog channels
+    for(unsigned number = 1; number <= MAX_ANALOG_INPUTS; ++number) {
+        const auto channel = ":CHANnel" + std::to_string(number);
+        const auto it = std::ranges::find(channels, number, &AnalogChannel::number);
+        send(channel + ":DISPlay " + (it != channels.end() ? "ON" : "OFF"));
+        if(it == channels.end()) {
+            continue;
+        }
+        const auto& [_, scale, offset, coupling] = *it;
+        if(coupling.has_value()) {
+            send(channel + ":INPut " + std::string(enum_name(coupling.value())));
+        }
+        if(scale.has_value()) {
+            send(channel + ":SCALe " + std::format("{}", scale.value()));
+        }
+        if(offset.has_value()) {
+            send(channel + ":OFFSet " + std::format("{}", offset.value()));
+        }
+        sources_.emplace_back("CHANnel" + std::to_string(number));
+    }
+
+    // Digital channels
+    std::set<unsigned> digital_channels;
+    if(const auto digital = config.getOptionalSection("digital"); digital.has_value()) {
+        const auto& section = digital.value().get();
+        digital_channels = section.getSet<unsigned>("channels");
+        if(digital_channels.empty()) {
+            throw InvalidValueError(section, "channels", "needs to contain at least one channel");
+        }
+        if(*digital_channels.rbegin() >= DIGITAL_CHANNELS) {
+            throw InvalidValueError(section, "channels", "digital channel numbers need to be between 0 and 15");
+        }
+        const auto digital_threshold = section.getOptional<double>("threshold");
+
+        if(!digital_channels.empty()) {
+            send(":ENABle DIGital");
+            for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
+                send(":DIGital" + std::to_string(number) + ":DISPlay " + (digital_channels.contains(number) ? "ON" : "OFF"));
+            }
+            if(digital_threshold.has_value()) {
+                // The threshold is set per pod: channels 0-7 are pod 1, channels 8-15 pod 2
+                const auto threshold = std::format("{}", digital_threshold.value());
+                if(*digital_channels.begin() < DIGITAL_CHANNELS / 2) {
+                    send(":DIGital0:THReshold " + threshold);
+                }
+                if(*digital_channels.rbegin() >= DIGITAL_CHANNELS / 2) {
+                    send(":DIGital8:THReshold " + threshold);
+                }
+            }
+        }
+    }
+    if(!digital_channels.empty()) {
+        sources_.emplace_back("PODALL");
+    }
+
+    if(channels.empty() && digital_channels.empty()) {
+        throw SatelliteError("No channels configured, add a `channel<N>` or a `digital` section to the configuration");
+    }
+
+    // Acquisition in segmented memory
+    send(":ACQuire:MODE SEGMented");
+    auto& acquisition = config.getSection("acquisition");
+    const auto segments = acquisition.get<std::uint64_t>("segments");
+    send(":ACQuire:SEGMented:COUNt " + std::to_string(segments));
+    const auto points = acquisition.getOptional<std::uint64_t>("points");
+    if(points.has_value()) {
+        send(":ACQuire:POINts:ANALog " + std::to_string(points.value()));
+    }
+    const auto sample_rate = acquisition.getOptional<double>("sample_rate");
+    if(sample_rate.has_value()) {
+        send(":ACQuire:SRATe:ANALog " + std::format("{}", sample_rate.value()));
+    }
+
+    // Time base
+    if(const auto timebase = config.getOptionalSection("timebase"); timebase.has_value()) {
+        auto& section = timebase.value().get();
+
+        const auto timebase_scale = section.getOptional<double>("scale");
+        if(timebase_scale.has_value()) {
+            send(":TIMebase:SCALe " + std::format("{}", timebase_scale.value()));
+        }
+        const auto timebase_position = section.getOptional<double>("position");
+        if(timebase_position.has_value()) {
+            send(":TIMebase:POSition " + std::format("{}", timebase_position.value()));
+        }
+        const auto timebase_reference = section.getOptional<TimebaseReference>("reference");
+        if(timebase_reference.has_value()) {
+            send(":TIMebase:REFerence " + std::string(enum_name(timebase_reference.value())));
         }
     }
 
-    // Cache channels that were activated in config
-    channels_.clear();
-    for(int i = 1; i <= 4; i++) {
-        std::string cmd = ":CHANNEL" + std::to_string(i) + ":DISPLAY?";
-        if(std::stoi(send_recv(cmd)) == 1) {
-            channels_.push_back(i);
+    // Trigger
+    if(const auto trigger = config.getOptionalSection("trigger"); trigger.has_value()) {
+        const auto& section = trigger.value().get();
+        const auto source = transform(section.get<std::string>("source"), ::toupper);
+
+        const auto number_of = [&](std::string_view prefix) -> std::optional<unsigned> {
+            if(!source.starts_with(prefix)) {
+                return std::nullopt;
+            }
+            unsigned number {};
+            const auto suffix = std::string_view(source).substr(prefix.size());
+            const auto [ptr, ec] = std::from_chars(suffix.data(), suffix.data() + suffix.size(), number);
+            if(suffix.empty() || ec != std::errc() || ptr != suffix.data() + suffix.size()) {
+                return std::nullopt;
+            }
+            return number;
+        };
+
+        std::string trigger_source;
+        const auto analog = number_of("CHANNEL");
+        const auto digital_channel = number_of("DIGITAL");
+        if(analog.has_value() && analog.value() >= 1 && analog.value() <= MAX_ANALOG_INPUTS) {
+            trigger_source = "CHANnel" + std::to_string(analog.value());
+        } else if(digital_channel.has_value() && digital_channel.value() < DIGITAL_CHANNELS) {
+            if(digital_channels.empty()) {
+                throw InvalidValueError(section, "source", "triggering on a digital channel requires the `digital` section");
+            }
+            trigger_source = "DIGital" + std::to_string(digital_channel.value());
+        } else if(source == "AUX") {
+            trigger_source = "AUX";
+        } else {
+            throw InvalidValueError(section, "source", "expected `CHANNEL<N>`, `DIGITAL<M>` or `AUX`");
+        }
+
+        // Trigger: edge trigger if configured, and never auto-trigger without a trigger event
+        send(":TRIGger:MODE EDGE");
+        send(":TRIGger:EDGE:SOURce " + trigger_source);
+        const auto trigger_slope = section.getOptional<TriggerSlope>("slope");
+        if(trigger_slope.has_value()) {
+            send(":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())));
+        }
+
+        const auto trigger_level = section.getOptional<double>("level");
+        if(trigger_level.has_value() && digital_channel.has_value()) {
+            throw InvalidCombinationError(
+                section, {"source", "level"}, "digital channels trigger at the threshold of the digital section");
+        }
+        if(trigger_level.has_value()) {
+            send(":TRIGger:LEVel " + trigger_source + "," + std::format("{}", trigger_level.value()));
+        }
+
+        send(":TRIGger:SWEep TRIGgered");
+    }
+
+    // Waveform setup: 16-bit little-endian, blocked transfer
+    send(":WAVeform:FORMat WORD");
+    send(":WAVeform:BYTeorder LSBFirst");
+    send(":WAVeform:STReaming OFF");
+    send(":WAVeform:SEGMented:ALL ON");
+
+    const auto extra_commands = config.getArray<std::string>("extra_commands", {});
+    for(const auto& command : extra_commands) {
+        if(command.empty() || command.find('?') != std::string::npos) {
+            throw InvalidValueError(config, "extra_commands", "commands must not be empty or contain queries");
+        }
+        send(command);
+    }
+
+    // Wait until all commands are executed, then check that none of them failed
+    send_recv("*OPC?");
+
+    for(std::size_t i = 0; i < MAX_ERROR_QUEUE; ++i) {
+        const auto response = send_recv(":SYSTem:ERRor? STRing");
+        int code {};
+        std::string_view value {response};
+        if(value.starts_with('+')) {
+            value.remove_prefix(1);
+        }
+        const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), code);
+        if(ec != std::errc()) {
+            throw CommunicationError("Invalid response " + quote(response) + " to query " + ":SYSTem:ERRor?"_quote);
+        }
+        if(code != 0) {
+            throw SatelliteError("Oscilloscope reported errors while applying the configuration: " + response);
         }
     }
 
-    // check if a digital channel is enabled: If so read all
-    read_digital_channels_ = false;
-    for(int i = 0; i < 16; ++i) {
-        std::string cmd = (":DIGITAL" + std::to_string(i) + ":DISPLAY?");
-        if(std::stoi(send_recv(cmd)) == 1) {
-            read_digital_channels_ = true;
-            break;
-        }
-    }
+    LOG(INFO) << "Configured sources " << range_to_string(sources_) << " with " << segments << " segments per acquisition";
 }
 
 void KeysightScopeSatellite::starting(std::string_view /*run_identifier*/) {
