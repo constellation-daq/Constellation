@@ -379,6 +379,8 @@ namespace constellation::satellite {
         std::jthread run_thread_;
         std::thread failure_thread_;
 
+        std::mutex request_interrupt_mutex_;
+
         /** State update callback */
         std::map<std::string, std::function<void(State, std::string_view)>> state_callbacks_;
         std::mutex state_callbacks_mutex_;
