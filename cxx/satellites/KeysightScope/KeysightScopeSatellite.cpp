@@ -121,8 +121,16 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
     // Detect the number of analog inputs by pinging them and switching all off
     std::size_t analog_inputs = 0;
-    while(analog_inputs < MAX_ANALOG_INPUTS &&
-          command_errors(*scope, ":CHANnel" + std::to_string(analog_inputs + 1) + ":DISPlay OFF").empty()) {
+    while(analog_inputs < MAX_ANALOG_INPUTS) {
+        const auto channel = ":CHANnel" + std::to_string(analog_inputs + 1);
+        if(!command_errors(*scope, channel + ":DISPlay ON").empty()) {
+            break;
+        }
+        const auto displayed = scope->queryNumber<int>(channel + ":DISPlay?");
+        scope->send(channel + ":DISPlay OFF");
+        if(displayed == 0) {
+            break;
+        }
         ++analog_inputs;
     }
     if(analog_inputs == 0) {
