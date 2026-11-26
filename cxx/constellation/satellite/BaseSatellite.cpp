@@ -73,7 +73,9 @@ BaseSatellite::BaseSatellite(std::string_view type, std::string_view name, std::
       heartbeat_manager_(
           getCanonicalName(),
           [&]() { return fsm_.getState(); },
-          [&](std::string_view reason) { fsm_.requestInterrupt(reason); },
+          [&](std::string_view reason) {
+              std::thread([this, reason = std::string(reason)]() { fsm_.requestInterrupt(reason); }).detach();
+          },
           [&](std::string_view reason) { mark_degraded(reason); }) {
 
     // Check name
