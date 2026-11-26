@@ -19,6 +19,9 @@
 #if __has_include(<magic_enum/magic_enum.hpp>)
 #include <magic_enum/magic_enum.hpp>
 #include <magic_enum/magic_enum_flags.hpp>
+#if MAGIC_ENUM_VERSION_MAJOR > 0 || MAGIC_ENUM_VERSION_MINOR >= 10
+#include <magic_enum/magic_enum_bitwise.hpp>
+#endif
 #else
 #include <magic_enum.hpp>
 #include <magic_enum_flags.hpp>
