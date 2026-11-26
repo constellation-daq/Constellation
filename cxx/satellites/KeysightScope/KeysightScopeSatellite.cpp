@@ -134,7 +134,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         ++analog_inputs;
     }
     if(analog_inputs == 0) {
-        throw SatelliteError("Oscilloscope rejected the commands for all analog channels");
+        throw SatelliteError("Oscilloscope failed to switch on any analog channel");
     }
     LOG(INFO) << "Detected " << analog_inputs << " analog inputs";
 
