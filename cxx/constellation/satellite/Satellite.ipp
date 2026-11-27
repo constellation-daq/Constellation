@@ -27,7 +27,8 @@
 namespace constellation::satellite {
 
     inline void Satellite::register_metric(std::string name, std::string unit, std::string description) {
-        utils::ManagerLocator::getMetricsManager().registerMetric(std::move(name), std::move(unit), std::move(description));
+        utils::ManagerLocator::getMetricsManager().registerMetric(
+            std::move(name), std::move(unit), std::move(description), getState() != protocol::CSCP::State::NEW);
     }
 
     template <typename C>
@@ -37,8 +38,12 @@ namespace constellation::satellite {
                                                  std::string description,
                                                  std::chrono::steady_clock::duration interval,
                                                  C value_callback) {
-        utils::ManagerLocator::getMetricsManager().registerTimedMetric(
-            std::move(name), std::move(unit), std::move(description), interval, std::move(value_callback));
+        utils::ManagerLocator::getMetricsManager().registerTimedMetric(std::move(name),
+                                                                       std::move(unit),
+                                                                       std::move(description),
+                                                                       interval,
+                                                                       std::move(value_callback),
+                                                                       getState() != protocol::CSCP::State::NEW);
     }
 
     template <typename C>
@@ -60,7 +65,8 @@ namespace constellation::satellite {
                     retval = value_callback();
                 }
                 return retval;
-            });
+            },
+            getState() != protocol::CSCP::State::NEW);
     }
 
     template <typename T, typename R, typename... Args>
