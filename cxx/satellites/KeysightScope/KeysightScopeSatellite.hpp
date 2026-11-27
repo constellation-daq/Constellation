@@ -56,6 +56,28 @@ private:
         EITHER,
     };
 
+    /** Trigger mode, currently supporting edge trigger and pattern trigger */
+    enum class TriggerMode : std::uint8_t {
+        EDGE,
+        PATTERN,
+    };
+
+    /** Pattern trigger conditions */
+    enum class PatternCondition : std::uint8_t {
+        ENTERED,
+        EXITED,
+        OR,
+    };
+
+    /** Logic state of a channel in the trigger pattern */
+    enum class PatternLogic : std::uint8_t {
+        HIGH,
+        LOW,
+        DONTCARE,
+        RISING,
+        FALLING,
+    };
+
     /** Pre-defined digital threshold levels */
     enum class DigitalThreshold : std::uint8_t {
         CMOS50,
