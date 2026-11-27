@@ -64,6 +64,7 @@ private:
         ECL,
         PECL,
         TTL,
+        DIFF,
         DIFFerential,
     };
 

@@ -66,12 +66,11 @@ The number of analog inputs is detected when initializing from the channel comma
 
 ### Digital channels
 
-Digital channels are only configured and read out if the `digital` section is present.
+Digital channels are only configured and read out if the `digital` section is present. All digital channels are enabled together.
 
 | Parameter | Description | Type | Default Value |
 |-----------|-------------|------|---------------|
-| `channels` | Digital channels to enable, between 0 and 15. All other digital channels are switched off. | List of unsigned integers | - |
-| `threshold` | Logic threshold in volts, applied to the pods (channels 0-7 and 8-15) of the enabled channels | Float | unchanged |
+| `threshold` | Logic threshold, either pre-defined value (`CMOS50`, `CMOS33`, `CMOS25`, `ECL`, `PECL`, `TTL`, `DIFF`) or floating point value in volts, applied to all digital channels | String or Float | unchanged |
 
 The scope always transfers all 16 digital channels.
 
