@@ -56,6 +56,17 @@ private:
         EITHER,
     };
 
+    /** Pre-defined digital threshold levels */
+    enum class DigitalThreshold : std::uint8_t {
+        CMOS50,
+        CMOS33,
+        CMOS25,
+        ECL,
+        PECL,
+        TTL,
+        DIFFerential,
+    };
+
     struct Waveform {
         std::string source;
         std::string preamble;

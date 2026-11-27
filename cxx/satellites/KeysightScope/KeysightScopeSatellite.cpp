@@ -9,6 +9,7 @@
 
 #include "KeysightScopeSatellite.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -193,16 +194,18 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
             configure(*scope, ":DIGital" + std::to_string(number) + ":DISPlay ON", section, "channels");
         }
 
-        const auto digital_threshold = section.getOptional<double>("threshold");
-        if(digital_threshold.has_value()) {
+        if(section.has("threshold")) {
+            std::string threshold;
+            try {
+                const auto digital_threshold = section.get<DigitalThreshold>("threshold");
+                threshold = to_string(digital_threshold);
+            } catch(InvalidTypeError& e) {
+                const auto digital_threshold = section.get<double>("threshold");
+                threshold = std::to_string(digital_threshold);
+            }
             // The threshold is set per pod: channels 0-7 are pod 1, channels 8-15 pod 2
-            const auto threshold = std::to_string(digital_threshold.value());
-            if(*digital_channels.begin() < DIGITAL_CHANNELS / 2) {
-                configure(*scope, ":DIGital0:THReshold " + threshold, section, "threshold");
-            }
-            if(*digital_channels.rbegin() >= DIGITAL_CHANNELS / 2) {
-                configure(*scope, ":DIGital8:THReshold " + threshold, section, "threshold");
-            }
+            configure(*scope, ":DIGital0:THReshold " + threshold, section, "threshold");
+            configure(*scope, ":DIGital8:THReshold " + threshold, section, "threshold");
         }
     }
 
