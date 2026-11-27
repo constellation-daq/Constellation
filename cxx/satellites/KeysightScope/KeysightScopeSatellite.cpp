@@ -180,7 +180,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
         const auto coupling = section.getOptional<Coupling>("coupling");
         if(coupling.has_value()) {
-            configure(*scope, channel + ":INPut " + std::string(enum_name(coupling.value())), section, "coupling");
+            configure(*scope, channel + ":INPut " + to_string(coupling.value()), section, "coupling");
         }
         const auto scale = section.getOptional<double>("scale");
         if(scale.has_value()) {
@@ -261,8 +261,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         }
         const auto timebase_reference = section.getOptional<TimebaseReference>("reference");
         if(timebase_reference.has_value()) {
-            configure(
-                *scope, ":TIMebase:REFerence " + std::string(enum_name(timebase_reference.value())), config, "reference");
+            configure(*scope, ":TIMebase:REFerence " + to_string(timebase_reference.value()), config, "reference");
         }
     }
 
@@ -333,7 +332,7 @@ void KeysightScopeSatellite::configure_trigger_edge(SCPILink& scope,
     configure(scope, ":TRIGger:EDGE:SOURce " + trigger_source, section, "source");
     const auto trigger_slope = section.getOptional<TriggerSlope>("slope");
     if(trigger_slope.has_value()) {
-        configure(scope, ":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())), section, "slope");
+        configure(scope, ":TRIGger:EDGE:SLOPe " + to_string(trigger_slope.value()), section, "slope");
     }
 
     const auto trigger_level = section.getOptional<double>("level");
