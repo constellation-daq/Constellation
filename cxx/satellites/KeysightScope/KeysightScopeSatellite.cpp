@@ -177,26 +177,20 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     }
 
     // Digital channels
-    std::set<unsigned> digital_channels;
-    if(const auto digital = config.getOptionalSection("digital"); digital.has_value()) {
-        const auto& section = digital.value().get();
-        digital_channels = section.getSet<unsigned>("channels");
-        if(digital_channels.empty()) {
-            throw InvalidValueError(section, "channels", "needs to contain at least one channel");
-        }
-        if(*digital_channels.rbegin() >= DIGITAL_CHANNELS) {
-            throw InvalidValueError(section, "channels", "digital channel numbers need to be between 0 and 15");
-        }
-
-        if(const auto errors = command_errors(*scope, ":ENABle DIGital"); !errors.empty()) {
+    if(config.has("digital")) {
+        // Enable digital acquisition
+        const auto errors = command_errors(*scope, ":ENABle DIGital");
+        if(!errors.empty()) {
             throw SatelliteError("Oscilloscope has no digital channels: " + range_to_string(errors));
         }
 
+        sources_.emplace_back("PODALL");
+        const auto& section = config.getSection("digital");
+
+        // Enable all digital channels - they are read together anyway, and some scopes have problems
+        // in the readout when only activating some digital channels
         for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
-            configure(*scope,
-                      ":DIGital" + std::to_string(number) + ":DISPlay " + (digital_channels.contains(number) ? "ON" : "OFF"),
-                      section,
-                      "channels");
+            configure(*scope, ":DIGital" + std::to_string(number) + ":DISPlay ON", section, "channels");
         }
 
         const auto digital_threshold = section.getOptional<double>("threshold");
@@ -210,9 +204,6 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
                 configure(*scope, ":DIGital8:THReshold " + threshold, section, "threshold");
             }
         }
-    }
-    if(!digital_channels.empty()) {
-        sources_.emplace_back("PODALL");
     }
 
     if(sources_.empty()) {
@@ -277,7 +268,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
         if(analog.has_value() && analog.value() >= 1 && analog.value() <= analog_inputs) {
             trigger_source = "CHANnel" + std::to_string(analog.value());
         } else if(digital_channel.has_value() && digital_channel.value() < DIGITAL_CHANNELS) {
-            if(digital_channels.empty()) {
+            if(std::ranges::find(sources_, "PODALL") == sources_.end()) {
                 throw InvalidValueError(section, "source", "triggering on a digital channel requires the `digital` section");
             }
             trigger_source = "DIGital" + std::to_string(digital_channel.value());
