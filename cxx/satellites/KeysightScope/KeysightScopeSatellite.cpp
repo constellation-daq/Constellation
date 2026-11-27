@@ -307,7 +307,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 }
 
 void KeysightScopeSatellite::configure_trigger_edge(SCPILink& scope,
-                                                    const Section& section,
+                                                    Section& section,
                                                     std::size_t analog_inputs,
                                                     bool digital_enabled) {
 
@@ -346,9 +346,76 @@ void KeysightScopeSatellite::configure_trigger_edge(SCPILink& scope,
 }
 
 void KeysightScopeSatellite::configure_trigger_pattern(SCPILink& scope,
-                                                       const Section& section,
+                                                       Section& section,
                                                        std::size_t analog_inputs,
-                                                       bool digital_enabled) {}
+                                                       bool digital_enabled) {
+    scope.send(":TRIGger:MODE ADVanced");
+    configure(scope, ":TRIGger:ADVanced:MODE PATTern", section, "mode");
+    const auto condition = section.get<PatternCondition>("condition", PatternCondition::ENTERED);
+    configure(scope, ":TRIGger:ADVanced:PATTern:CONDition " + to_string(condition), section, "condition");
+
+    // First, set all channels to DONTCARE
+    for(std::size_t number = 1; number <= analog_inputs; ++number) {
+        scope.send(":TRIGger:ADVanced:PATTern:LOGic CHANnel" + std::to_string(number) + ",DONTcare");
+    }
+    if(digital_enabled) {
+        for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
+            scope.send(":TRIGger:ADVanced:PATTern:LOGic DIGital" + std::to_string(number) + ",DONTcare");
+        }
+    }
+
+    bool pattern_defined = false;
+    for(const auto& key : section.getKeys()) {
+        if(key == "mode" || key == "condition") {
+            continue;
+        }
+
+        std::string source;
+        const auto analog = number_suffix(key, "channel");
+        const auto digital = number_suffix(key, "digital");
+        if(analog.has_value()) {
+            if(analog.value() < 1 || analog.value() > analog_inputs) {
+                throw InvalidKeyError(
+                    section, key, "channel number needs to be between 1 and " + std::to_string(analog_inputs));
+            }
+            source = "CHANnel" + std::to_string(analog.value());
+        } else if(digital.has_value()) {
+            if(!digital_enabled) {
+                throw InvalidKeyError(section, key, "triggering on a digital channel requires the `digital` section");
+            }
+            if(digital.value() >= DIGITAL_CHANNELS) {
+                throw InvalidKeyError(section, key, "digital channel numbers need to be between 0 and 15");
+            }
+            source = "DIGital" + std::to_string(digital.value());
+        } else {
+            throw InvalidKeyError(section, key, "expected `mode`, `condition`, `channel<N>` or `digital<M>`");
+        }
+
+        const auto& channel = section.getSection(key);
+        const auto logic = channel.get<PatternLogic>("logic");
+        configure(scope, ":TRIGger:ADVanced:PATTern:LOGic " + source + "," + to_string(logic), channel, "logic");
+        pattern_defined = pattern_defined || logic != PatternLogic::DONTCARE;
+
+        const auto level = channel.getOptional<double>("level");
+        if(level.has_value() && digital.has_value()) {
+            throw InvalidKeyError(
+                channel, "level", "digital channels trigger at the threshold provided in the `digital` section");
+        }
+        if(level.has_value()) {
+            configure(scope,
+                      ":TRIGger:ADVanced:PATTern:THReshold:LEVel " + source + "," + std::to_string(level.value()),
+                      channel,
+                      "level");
+        }
+    }
+
+    if(!pattern_defined) {
+        throw InvalidValueError(section,
+                                "mode",
+                                "pattern trigger needs at least one `channel<N>` or `digital<M>` section with a "
+                                "logic other than `DONTCARE`");
+    }
+}
 
 void KeysightScopeSatellite::starting(std::string_view /*run_identifier*/) {
     // Reset trigger counter

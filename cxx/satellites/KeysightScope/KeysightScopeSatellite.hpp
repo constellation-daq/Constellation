@@ -129,13 +129,13 @@ private:
 
     /** Configure the edge trigger */
     static void configure_trigger_edge(SCPILink& scope,
-                                       const constellation::config::Section& section,
+                                       constellation::config::Section& section,
                                        std::size_t analog_inputs,
                                        bool digital_enabled);
 
     /** Configure the advanced pattern trigger */
     static void configure_trigger_pattern(SCPILink& scope,
-                                          const constellation::config::Section& section,
+                                          constellation::config::Section& section,
                                           std::size_t analog_inputs,
                                           bool digital_enabled);
 
