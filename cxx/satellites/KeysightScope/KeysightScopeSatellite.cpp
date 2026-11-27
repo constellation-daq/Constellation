@@ -43,6 +43,10 @@ using namespace constellation::protocol;
 using namespace constellation::utils;
 using namespace std::chrono_literals;
 
+namespace {
+    constexpr unsigned DIGITAL_CHANNELS = 16;
+} // namespace
+
 KeysightScopeSatellite::KeysightScopeSatellite(std::string_view type, std::string_view name, std::string_view version)
     : TransmitterSatellite(type, name, version) {
     register_metric("TRG", "", "Number of triggers received in the current run");
@@ -92,9 +96,21 @@ void KeysightScopeSatellite::configure(SCPILink& scope,
     }
 }
 
+std::optional<unsigned> KeysightScopeSatellite::number_suffix(std::string_view text, std::string_view prefix) {
+    if(!text.starts_with(prefix)) {
+        return std::nullopt;
+    }
+    unsigned number {};
+    const auto suffix = text.substr(prefix.size());
+    const auto [ptr, ec] = std::from_chars(suffix.data(), suffix.data() + suffix.size(), number);
+    if(suffix.empty() || ec != std::errc() || ptr != suffix.data() + suffix.size()) {
+        return std::nullopt;
+    }
+    return number;
+}
+
 void KeysightScopeSatellite::initializing(Configuration& config) {
     constexpr unsigned MAX_ANALOG_INPUTS = 64;
-    constexpr unsigned DIGITAL_CHANNELS = 16;
 
     const auto address = config.get<std::string>("address");
     const auto port = config.get<std::uint16_t>("port", 5025);
@@ -231,7 +247,8 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     }
 
     // Time base
-    if(const auto timebase = config.getOptionalSection("timebase"); timebase.has_value()) {
+    const auto timebase = config.getOptionalSection("timebase");
+    if(timebase.has_value()) {
         auto& section = timebase.value().get();
 
         const auto timebase_scale = section.getOptional<double>("scale");
@@ -250,57 +267,18 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     }
 
     // Trigger
-    if(const auto trigger = config.getOptionalSection("trigger"); trigger.has_value()) {
-        const auto& section = trigger.value().get();
-        const auto source = transform(section.get<std::string>("source"), ::toupper);
-
-        const auto number_of = [&](std::string_view prefix) -> std::optional<unsigned> {
-            if(!source.starts_with(prefix)) {
-                return std::nullopt;
-            }
-            unsigned number {};
-            const auto suffix = std::string_view(source).substr(prefix.size());
-            const auto [ptr, ec] = std::from_chars(suffix.data(), suffix.data() + suffix.size(), number);
-            if(suffix.empty() || ec != std::errc() || ptr != suffix.data() + suffix.size()) {
-                return std::nullopt;
-            }
-            return number;
-        };
-
-        std::string trigger_source;
-        const auto analog = number_of("CHANNEL");
-        const auto digital_channel = number_of("DIGITAL");
-        if(analog.has_value() && analog.value() >= 1 && analog.value() <= analog_inputs) {
-            trigger_source = "CHANnel" + std::to_string(analog.value());
-        } else if(digital_channel.has_value() && digital_channel.value() < DIGITAL_CHANNELS) {
-            if(std::ranges::find(sources_, "PODALL") == sources_.end()) {
-                throw InvalidValueError(section, "source", "triggering on a digital channel requires the `digital` section");
-            }
-            trigger_source = "DIGital" + std::to_string(digital_channel.value());
-        } else if(source == "AUX") {
-            trigger_source = "AUX";
+    const auto trigger = config.getOptionalSection("trigger");
+    if(trigger.has_value()) {
+        auto& section = trigger.value().get();
+        const auto digital_enabled = std::ranges::find(sources_, "PODALL") != sources_.end();
+        const auto mode = section.get<TriggerMode>("mode", TriggerMode::EDGE);
+        if(mode == TriggerMode::PATTERN) {
+            configure_trigger_pattern(*scope, section, analog_inputs, digital_enabled);
         } else {
-            throw InvalidValueError(section, "source", "expected `CHANNEL<N>`, `DIGITAL<M>` or `AUX`");
+            configure_trigger_edge(*scope, section, analog_inputs, digital_enabled);
         }
 
-        // Trigger: edge trigger if configured, and never auto-trigger without a trigger event
-        scope->send(":TRIGger:MODE EDGE");
-        configure(*scope, ":TRIGger:EDGE:SOURce " + trigger_source, section, "source");
-        const auto trigger_slope = section.getOptional<TriggerSlope>("slope");
-        if(trigger_slope.has_value()) {
-            configure(*scope, ":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())), section, "slope");
-        }
-
-        const auto trigger_level = section.getOptional<double>("level");
-        if(trigger_level.has_value() && digital_channel.has_value()) {
-            throw InvalidCombinationError(
-                section, {"source", "level"}, "digital channels trigger at the threshold of the digital section");
-        }
-        if(trigger_level.has_value()) {
-            configure(
-                *scope, ":TRIGger:LEVel " + trigger_source + "," + std::to_string(trigger_level.value()), section, "level");
-        }
-
+        // Never auto-trigger without a trigger event
         scope->send(":TRIGger:SWEep TRIGgered");
     }
 
@@ -328,6 +306,50 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
 
     LOG(INFO) << "Configured sources " << range_to_string(sources_) << " with " << segments << " segments per acquisition";
 }
+
+void KeysightScopeSatellite::configure_trigger_edge(SCPILink& scope,
+                                                    const Section& section,
+                                                    std::size_t analog_inputs,
+                                                    bool digital_enabled) {
+
+    const auto source = transform(section.get<std::string>("source"), ::toupper);
+    std::string trigger_source;
+    const auto analog = number_suffix(source, "CHANNEL");
+    const auto digital_channel = number_suffix(source, "DIGITAL");
+    if(analog.has_value() && analog.value() >= 1 && analog.value() <= analog_inputs) {
+        trigger_source = "CHANnel" + std::to_string(analog.value());
+    } else if(digital_channel.has_value() && digital_channel.value() < DIGITAL_CHANNELS) {
+        if(!digital_enabled) {
+            throw InvalidValueError(section, "source", "triggering on a digital channel requires the `digital` section");
+        }
+        trigger_source = "DIGital" + std::to_string(digital_channel.value());
+    } else if(source == "AUX") {
+        trigger_source = "AUX";
+    } else {
+        throw InvalidValueError(section, "source", "expected `CHANNEL<N>`, `DIGITAL<M>` or `AUX`");
+    }
+
+    configure(scope, ":TRIGger:MODE EDGE", section, "mode");
+    configure(scope, ":TRIGger:EDGE:SOURce " + trigger_source, section, "source");
+    const auto trigger_slope = section.getOptional<TriggerSlope>("slope");
+    if(trigger_slope.has_value()) {
+        configure(scope, ":TRIGger:EDGE:SLOPe " + std::string(enum_name(trigger_slope.value())), section, "slope");
+    }
+
+    const auto trigger_level = section.getOptional<double>("level");
+    if(trigger_level.has_value() && digital_channel.has_value()) {
+        throw InvalidCombinationError(
+            section, {"source", "level"}, "digital channels trigger at the threshold provided in the `digital` section");
+    }
+    if(trigger_level.has_value()) {
+        configure(scope, ":TRIGger:LEVel " + trigger_source + "," + std::to_string(trigger_level.value()), section, "level");
+    }
+}
+
+void KeysightScopeSatellite::configure_trigger_pattern(SCPILink& scope,
+                                                       const Section& section,
+                                                       std::size_t analog_inputs,
+                                                       bool digital_enabled) {}
 
 void KeysightScopeSatellite::starting(std::string_view /*run_identifier*/) {
     // Reset trigger counter

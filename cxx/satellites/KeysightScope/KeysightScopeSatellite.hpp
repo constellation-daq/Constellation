@@ -127,6 +127,18 @@ private:
      */
     static std::vector<std::string> command_errors(SCPILink& scope, const std::string& command);
 
+    /** Configure the edge trigger */
+    static void configure_trigger_edge(SCPILink& scope,
+                                       const constellation::config::Section& section,
+                                       std::size_t analog_inputs,
+                                       bool digital_enabled);
+
+    /** Configure the advanced pattern trigger */
+    static void configure_trigger_pattern(SCPILink& scope,
+                                          const constellation::config::Section& section,
+                                          std::size_t analog_inputs,
+                                          bool digital_enabled);
+
     /** Wait until the scope finished processing the acquisition (:PDER?), returns false on timeout */
     bool wait_for_processing(std::chrono::milliseconds timeout);
 
@@ -149,6 +161,9 @@ private:
     std::size_t read_data_segments();
 
     static Waveform fetch_waveform(SCPILink& scope, const std::string& source);
+
+    /** Number following the prefix if the text consists of the prefix and a number */
+    static std::optional<unsigned> number_suffix(std::string_view text, std::string_view prefix);
 
 private:
     /* Waveform sources read out per acquisition, in block order */
