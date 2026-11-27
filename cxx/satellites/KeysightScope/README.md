@@ -41,6 +41,7 @@ Basic settings for the acquisition of waveforms.
 | Parameter | Description | Type | Default Value |
 |-----------|-------------|------|---------------|
 | `segments` | Number of segments (triggers) per acquisition and data record | Unsigned integer | - |
+| `transmit_segments` | Send each segment in a separate data record instead of one record per acquisition cycle | Boolean | `true` |
 | `points` | Number of points per segment (`:ACQuire:POINts:ANALog`) | Unsigned integer | unchanged |
 | `sample_rate` | Analog sample rate in samples per second (`:ACQuire:SRATe:ANALog`) | Float | unchanged |
 
@@ -147,6 +148,9 @@ configured. A block contains `points` × `segments` 16-bit little-endian words, 
 
 If the scope reports no segments for a source, an empty block is sent.
 
+With `transmit_segments = true`, each segment is sent in a separate data record instead. The blocks are in the same order,
+each holding the `points` 16-bit words of that one segment.
+
 The data record holds the following tags:
 
 | Tag | Description | Type |
@@ -154,6 +158,8 @@ The data record holds the following tags:
 | `points` | Number of points per segment | Integer |
 | `segments` | Number of segments in this record | Integer |
 | `preambles` | `:WAVeform:PREamble?` response for each block, in block order | List of strings |
+
+With `transmit_segments = true`, these tags are only attached to the first segment of each acquisition cycle that is sent.
 
 The preamble is a comma-separated list described in the Infiniium user guide. It starts with
 `<format>, <type>, <points>, <count>, <X increment>, <X origin>, <X reference>, <Y increment>, <Y origin>, <Y reference>`,

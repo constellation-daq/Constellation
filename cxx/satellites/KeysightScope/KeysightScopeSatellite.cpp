@@ -218,6 +218,8 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     scope->send(":ACQuire:INTerpolate OFF");
     auto& acquisition = config.getSection("acquisition");
     const auto segments = acquisition.get<std::uint64_t>("segments");
+    transmit_segments_ = acquisition.get<bool>("transmit_segments", true);
+
     configure(*scope, ":ACQuire:SEGMented:COUNt " + std::to_string(segments), config, "segments");
     const auto points = acquisition.getOptional<std::uint64_t>("points");
     if(points.has_value()) {
@@ -372,7 +374,7 @@ void KeysightScopeSatellite::running(const std::stop_token& stop_token) {
             LOG(WARNING) << "Processing of the acquisition not done after timeout, reading waveforms anyway";
         }
 
-        const auto segments = read_data();
+        const auto segments = transmit_segments_ ? read_data_segments() : read_data();
         const auto readout_done = std::chrono::steady_clock::now();
 
         // Timing of this acquisition cycle
@@ -420,6 +422,62 @@ std::size_t KeysightScopeSatellite::read_data() {
     return segments;
 }
 
+std::size_t KeysightScopeSatellite::read_data_segments() {
+    std::vector<Waveform> waveforms {};
+    waveforms.reserve(sources_.size());
+    std::size_t segments = 0;
+    std::size_t points = 0;
+    for(const auto& source : sources_) {
+        auto waveform = fetch_waveform(*link(), source);
+        if(waveform.segments == 0) {
+            LOG(INFO) << "No segments available for " << waveform.source << ", placing empty blocks";
+        } else if(segments != 0 && waveform.segments != segments) {
+            throw CommunicationError("Source " + waveform.source + " has " + std::to_string(waveform.segments) +
+                                     " segments, previous sources have " + std::to_string(segments));
+        } else {
+            segments = waveform.segments;
+            points = waveform.points;
+        }
+        waveforms.emplace_back(std::move(waveform));
+    }
+
+    std::vector<std::string> preambles {};
+    preambles.reserve(waveforms.size());
+    for(const auto& waveform : waveforms) {
+        preambles.emplace_back(waveform.preamble);
+    }
+
+    for(std::size_t segment = 0; segment < segments; ++segment) {
+        auto data_record = newDataRecord(waveforms.size());
+        for(const auto& waveform : waveforms) {
+            if(waveform.segments == 0) {
+                data_record.addBlock(std::vector<std::uint8_t> {});
+                continue;
+            }
+            const auto segment_bytes = static_cast<std::ptrdiff_t>(waveform.points * sizeof(std::uint16_t));
+            const auto begin = waveform.data.begin() + (static_cast<std::ptrdiff_t>(segment) * segment_bytes);
+            data_record.addBlock(std::vector<std::uint8_t>(begin, begin + segment_bytes));
+        }
+
+        // Add preambles only for first of the segments
+        if(segment == 0) {
+            data_record.addTag("points", points);
+            data_record.addTag("segments", segments);
+            data_record.addTag("preambles", preambles);
+        }
+
+        sendDataRecord(std::move(data_record));
+    }
+
+    // Count the triggers that were actually read out
+    triggers_seen_ += segments;
+    STAT("TRG", triggers_seen_);
+    LOG(DEBUG) << "Read " << segments << " segments of " << points << " points from " << sources_.size()
+               << " sources into separate records, triggers seen: " << triggers_seen_;
+
+    return segments;
+}
+
 bool KeysightScopeSatellite::wait_for_processing(std::chrono::milliseconds timeout) {
     const auto start = std::chrono::steady_clock::now();
     while(link()->queryNumber<int>(":PDER?") == 0) {
@@ -445,7 +503,8 @@ void KeysightScopeSatellite::stopping() {
         const auto segments = link()->queryNumber<std::size_t>(":WAVeform:SEGMented:COUNt?");
         if(segments > 0) {
             LOG(INFO) << "Reading out incomplete acquisition with " << segments << " segments";
-            read_data();
+            const auto seg = transmit_segments_ ? read_data_segments() : read_data();
+            LOG(DEBUG) << "Read " << seg << " additional segments";
         }
     }
 

@@ -120,11 +120,19 @@ private:
      */
     std::size_t read_data();
 
+    /**
+     * @brief Read the waveforms of all sources from the last acquisition and send one DataRecord per segment
+     * @return Number of segments read out
+     */
+    std::size_t read_data_segments();
+
     static Waveform fetch_waveform(SCPILink& scope, const std::string& source);
 
 private:
     /* Waveform sources read out per acquisition, in block order */
     std::vector<std::string> sources_;
+    /* Transmit data as individual segments or as blocks */
+    bool transmit_segments_ {};
     /* Recorded triggers */
     std::size_t triggers_seen_ {};
     /* An acquisition was armed with :SINGle and has not completed yet (accessed from run loop and stopping) */
