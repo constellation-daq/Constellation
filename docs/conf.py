@@ -202,8 +202,10 @@ satellite_files.extend(list((repodir / "python" / "constellation" / "satellites"
 # Retrieve local satellite type and category
 satellites = {}
 for path in satellite_files:
-    satellite_type, satellite_category = copy_satellite_docs.convert_satellite_readme_repo(path, docsdir / "satellites")
-    satellites.setdefault(satellite_category, []).append(f"{satellite_type} <{slugify(satellite_type, lowercase=False)}>")
+    satellite_name, satellite_type, satellite_category = copy_satellite_docs.convert_satellite_readme_repo(
+        path, docsdir / "satellites"
+    )
+    satellites.setdefault(satellite_category, []).append(f"{satellite_name} <{slugify(satellite_type, lowercase=False)}>")
 
 # Do not parse external satellites when requested via env variable
 document_ext_satellites = os.getenv("DOC_EXTERNAL_SATELLITES", "false").lower() == "true"

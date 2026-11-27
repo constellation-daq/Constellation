@@ -87,11 +87,14 @@ def extract_front_matter(markdown: str) -> tuple[str, str, list[str]]:
     category = "Uncategorized"
     language = "Unknown"
     parent_classes = []
+    title = None
 
     yaml_match = re.match(r"^---\n(.+?)\n---\n", markdown, flags=re.DOTALL)
     if yaml_match:
         raw_yaml = yaml_match.group(1)
         yaml_data = yaml.safe_load(raw_yaml)
+        if "title" in yaml_data.keys():
+            title = str(yaml_data["title"])
         if "category" in yaml_data.keys():
             category = str(yaml_data["category"])
         if "language" in yaml_data.keys():
@@ -99,7 +102,7 @@ def extract_front_matter(markdown: str) -> tuple[str, str, list[str]]:
         if "parent_class" in yaml_data.keys():
             parent_classes = [str(yaml_data["parent_class"])]
 
-    return category, language, parent_classes
+    return category, language, parent_classes, title
 
 
 def convert_front_matter(markdown: str, extra_front_matter: dict[str, str]):
@@ -210,7 +213,7 @@ def convert_satellite_readme_repo(in_path: pathlib.Path, out_path: pathlib.Path)
         markdown = in_file.read()
 
     # Extract category (language and parent classes are not defined in repo READMEs)
-    category, language, parent_classes = extract_front_matter(markdown)
+    category, language, parent_classes, title = extract_front_matter(markdown)
 
     # Extract language
     language = guess_language(in_path)
@@ -235,8 +238,8 @@ def convert_satellite_readme_repo(in_path: pathlib.Path, out_path: pathlib.Path)
     # Write file
     (out_path / slugify(in_path.parent.name, lowercase=False)).with_suffix(".md").write_text(markdown)
 
-    # Return satellite type and category
-    return in_path.parent.name, category
+    # Return satellite title, type and category
+    return title if title else in_path.parent.name, in_path.parent.name, category
 
 
 def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_path: pathlib.Path) -> str | None:
@@ -251,7 +254,7 @@ def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_p
         markdown = request.read().decode()
 
         # Extract category, language and parent classes
-        category, language, parent_classes = extract_front_matter(markdown)
+        category, language, parent_classes, title = extract_front_matter(markdown)
 
         # Convert markdown
         markdown = convert_satellite_readme(markdown, language, parent_classes, {"Website": f"[{website}]({website})"})
@@ -286,7 +289,7 @@ def convert_satellite_readme_gitlab(name: str, readme: str, project: Project, ou
         markdown = project.files.raw(file_path=readme, ref=tags[0].name).decode()
 
         # Extract category, language and parent classes
-        category, language, parent_classes = extract_front_matter(markdown)
+        category, language, parent_classes, title = extract_front_matter(markdown)
 
         # Convert markdown
         markdown = convert_satellite_readme(
