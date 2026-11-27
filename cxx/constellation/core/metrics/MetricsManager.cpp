@@ -116,7 +116,6 @@ void MetricsManager::unregisterMetric(std::string_view name) {
 }
 
 void MetricsManager::unregisterMetrics(bool user) {
-    std::vector<std::string> removed_metrics;
     std::unique_lock metrics_lock {metrics_mutex_};
     if(!user) {
         metrics_.clear();
