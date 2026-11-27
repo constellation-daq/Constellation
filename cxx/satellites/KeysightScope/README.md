@@ -77,14 +77,77 @@ The scope always transfers all 16 digital channels.
 
 ### Trigger
 
-If the `trigger` section is present, the scope is set to edge trigger mode. The scope is always set to triggered acquisition,
-segments are only acquired on trigger events.
+If the `trigger` section is present, the scope is set to the configured trigger mode. The scope is always set to triggered
+acquisition, segments are only acquired on trigger events.
+
+| Parameter | Description | Type | Default Value |
+|-----------|-------------|------|---------------|
+| `mode` | Trigger mode: `EDGE` or `PATTERN` | String | `EDGE` |
+
+The interpreted configuration keys depend on the chosen trigger mode:
+
+#### Edge trigger
 
 | Parameter | Description | Type | Default Value |
 |-----------|-------------|------|---------------|
 | `source` | Trigger source: `CHANNEL<N>`, `DIGITAL<M>` or `AUX` | String | - |
 | `slope` | Edge slope: `POSITIVE`, `NEGATIVE` or `EITHER` | String | unchanged |
 | `level` | Trigger level in volts, not available for digital sources | Float | unchanged |
+
+Example of an edge trigger on a digital channel:
+
+```toml
+[KeysightScope.Scope.trigger]
+mode = "EDGE"
+slope = "POSITIVE"
+source = "DIGITAL1"
+```
+
+#### Pattern trigger
+
+The advanced pattern trigger combines the logic states of several channels. Each channel in the pattern is configured in a
+`channel<N>` or `digital<M>` section of the `trigger` section. All other channels are automatically set to `DONTCARE`.
+Digital channels require the `digital` configuration section to be present and use its threshold.
+
+| Parameter | Description | Type | Default Value |
+|-----------|-------------|------|---------------|
+| `condition` | `ENTERED` triggers when the pattern becomes true, `EXITED` when it becomes false, `OR` when any channel matches its state | String | `ENTERED` |
+| `channel<N>` | Individual sections for the trigger configuration of analog channel `<N>`. | Section | - |
+| `digital<N>` | Individual sections for the trigger configuration of digital channel `<N>`. | Section | - |
+
+Parameters of the `channel<N>` and `digital<M>` sections:
+
+| Parameter | Description | Type | Default Value |
+|-----------|-------------|------|---------------|
+| `logic` | State of the channel in the pattern: `HIGH`, `LOW`, `DONTCARE`, `RISING` or `FALLING` | String | - |
+| `level` | Threshold in volts above which the channel is high, only for analog channels. | Float | unchanged |
+
+A channel counts as high above its level and as low below it. To trigger on negative pulses, set the level below the
+baseline and the logic to `LOW`.
+
+Example of a trigger on any of four channels exceeding its threshold:
+
+```toml
+[KeysightScope.Scope.trigger]
+mode = "PATTERN"
+condition = "OR"
+
+[KeysightScope.Scope.trigger.channel1]
+logic = "HIGH"
+level = 0.478
+
+[KeysightScope.Scope.trigger.channel2]
+logic = "HIGH"
+level = 0.445
+
+[KeysightScope.Scope.trigger.channel3]
+logic = "HIGH"
+level = 0.454
+
+[KeysightScope.Scope.trigger.channel4]
+logic = "HIGH"
+level = 0.481
+```
 
 ### Configuration Example
 
