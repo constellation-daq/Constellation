@@ -589,6 +589,9 @@ void BaseSatellite::reconfiguring_autonomy(const Configuration& config) {
 std::optional<std::string> BaseSatellite::initializing_wrapper(Configuration&& config) {
     initializing_autonomy(config);
 
+    // Reset user-registered metrics
+    utils::ManagerLocator::getMetricsManager().unregisterMetrics(true);
+
     initializing(config);
 
     auto* receiver_ptr = dynamic_cast<ReceiverSatellite*>(this);
