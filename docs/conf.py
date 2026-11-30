@@ -202,10 +202,10 @@ satellite_files.extend(list((repodir / "python" / "constellation" / "satellites"
 # Retrieve local satellite type and category
 satellites = {}
 for path in satellite_files:
-    satellite_name, satellite_type, satellite_category = copy_satellite_docs.convert_satellite_readme_repo(
+    satellite_title, satellite_type, satellite_category = copy_satellite_docs.convert_satellite_readme_repo(
         path, docsdir / "satellites"
     )
-    satellites.setdefault(satellite_category, []).append(f"{satellite_name} <{slugify(satellite_type, lowercase=False)}>")
+    satellites.setdefault(satellite_category, []).append(f"{satellite_title} <{slugify(satellite_type, lowercase=False)}>")
 
 # Do not parse external satellites when requested via env variable
 document_ext_satellites = os.getenv("DOC_EXTERNAL_SATELLITES", "false").lower() == "true"
@@ -223,12 +223,15 @@ else:
         logger.warning(f"Failed to connect to GitLab: {e}")
     for glproject in gitlab_satellites:
         glproject = gl.projects.get(glproject.id)
-        name = glproject.name
-        satellite_category = copy_satellite_docs.convert_satellite_readme_gitlab(
-            name, "README.md", glproject, docsdir / "satellites"
+        satellite_name = glproject.name
+        satellite_title_category = copy_satellite_docs.convert_satellite_readme_gitlab(
+            satellite_name, "README.md", glproject, docsdir / "satellites"
         )
-        if satellite_category:
-            satellites.setdefault(satellite_category, []).append(f"{name} 📦 <{slugify(name, lowercase=False)}>")
+        if satellite_title_category:
+            satellite_title, satellite_category = satellite_title_category
+            satellites.setdefault(satellite_category, []).append(
+                f"{satellite_title} 📦 <{slugify(satellite_name, lowercase=False)}>"
+            )
 
     # Add external satellites
     ext_satellites_json = pathlib.Path("satellites/external_satellites.json").resolve()
@@ -236,7 +239,7 @@ else:
         ext_satellites = json.load(ext_satellites_json_file)["external_satellites"]
         for satellite_json in ext_satellites:
             source = satellite_json["type"] if "type" in satellite_json else "website"
-            name = satellite_json["name"]
+            satellite_name = satellite_json["name"]
             website = satellite_json["website"]
             readme = satellite_json["readme"] if "readme" in satellite_json else "README.md"
 
@@ -245,8 +248,8 @@ else:
                 gl = gitlab.Gitlab(f"{parsed.scheme}://{parsed.netloc}")
                 project_path = parsed.path.strip("/")
                 glproject = gl.projects.get(project_path)
-                satellite_category = copy_satellite_docs.convert_satellite_readme_gitlab(
-                    name, readme, glproject, docsdir / "satellites"
+                satellite_title_category = copy_satellite_docs.convert_satellite_readme_gitlab(
+                    satellite_name, readme, glproject, docsdir / "satellites"
                 )
             elif source == "github":
                 parsed = urlparse(website)
@@ -255,16 +258,19 @@ else:
 
                 gh = github.Github()
                 repo = gh.get_repo(f"{owner}/{repo_name}")
-                satellite_category = copy_satellite_docs.convert_satellite_readme_github(
-                    name, readme, repo, docsdir / "satellites"
+                satellite_title_category = copy_satellite_docs.convert_satellite_readme_github(
+                    satellite_name, readme, repo, docsdir / "satellites"
                 )
             else:
-                satellite_category = copy_satellite_docs.convert_satellite_readme_ext(
-                    name, readme, website, docsdir / "satellites"
+                satellite_title_category = copy_satellite_docs.convert_satellite_readme_ext(
+                    satellite_name, readme, website, docsdir / "satellites"
                 )
 
-            if satellite_category:
-                satellites.setdefault(satellite_category, []).append(f"{name} 🌐 <{slugify(name, lowercase=False)}>")
+            if satellite_title_category is not None:
+                satellite_title, satellite_category = satellite_title_category
+                satellites.setdefault(satellite_category, []).append(
+                    f"{satellite_title} 🌐 <{slugify(satellite_name, lowercase=False)}>"
+                )
 
 # Create tocs for categories
 satellite_tocs = ""

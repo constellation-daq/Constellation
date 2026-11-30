@@ -80,14 +80,14 @@ def extract_parent_classes(language: str, satellite_header: pathlib.Path, satell
     return None
 
 
-def extract_front_matter(markdown: str) -> tuple[str, str, list[str]]:
+def extract_front_matter(markdown: str, fallback_title: str) -> tuple[str, str, str, list[str]]:
     """
-    Extract category, language and parent classes from a YAML front-matter in Markdown
+    Extract title, category, language and parent classes from a YAML front-matter in Markdown
     """
     category = "Uncategorized"
     language = "Unknown"
     parent_classes = []
-    title = None
+    title = fallback_title
 
     yaml_match = re.match(r"^---\n(.+?)\n---\n", markdown, flags=re.DOTALL)
     if yaml_match:
@@ -102,7 +102,7 @@ def extract_front_matter(markdown: str) -> tuple[str, str, list[str]]:
         if "parent_class" in yaml_data.keys():
             parent_classes = [str(yaml_data["parent_class"])]
 
-    return category, language, parent_classes, title
+    return title, category, language, parent_classes
 
 
 def convert_front_matter(markdown: str, extra_front_matter: dict[str, str]):
@@ -203,17 +203,17 @@ def convert_satellite_readme(
     return markdown
 
 
-def convert_satellite_readme_repo(in_path: pathlib.Path, out_path: pathlib.Path) -> tuple[str, str]:
+def convert_satellite_readme_repo(in_path: pathlib.Path, out_path: pathlib.Path) -> tuple[str, str, str]:
     """
     Converts a satellite README in the repo. The output is written to `<out_path>/<satellite_type>.md`.
-    Returns the satellite type and category.
+    Returns the satellite title, type and category.
     """
     # Read file contents
     with in_path.open(mode="r", encoding="utf-8") as in_file:
         markdown = in_file.read()
 
-    # Extract category (language and parent classes are not defined in repo READMEs)
-    category, language, parent_classes, title = extract_front_matter(markdown)
+    # Extract title and category (language and parent classes are not defined in repo READMEs)
+    title, category, language, parent_classes = extract_front_matter(markdown, in_path.parent.name)
 
     # Extract language
     language = guess_language(in_path)
@@ -239,13 +239,13 @@ def convert_satellite_readme_repo(in_path: pathlib.Path, out_path: pathlib.Path)
     (out_path / slugify(in_path.parent.name, lowercase=False)).with_suffix(".md").write_text(markdown)
 
     # Return satellite title, type and category
-    return title if title else in_path.parent.name, in_path.parent.name, category
+    return title, in_path.parent.name, category
 
 
-def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_path: pathlib.Path) -> str | None:
+def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_path: pathlib.Path) -> tuple[str, str] | None:
     """
     Converts and copies an external satellite README. The output is written to `<out_path>/<satellite_type>.md`.
-    Returns the category (if external satellite readme can be converted, else None).
+    Returns the title and category (if external satellite readme can be converted, else None).
     """
     # Run everything in try-except in case no internet connection or other error
     try:
@@ -253,8 +253,8 @@ def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_p
         request = urllib.request.urlopen(readme_url)
         markdown = request.read().decode()
 
-        # Extract category, language and parent classes
-        category, language, parent_classes, title = extract_front_matter(markdown)
+        # Extract title, category, language and parent classes
+        title, category, language, parent_classes = extract_front_matter(markdown, name)
 
         # Convert markdown
         markdown = convert_satellite_readme(markdown, language, parent_classes, {"Website": f"[{website}]({website})"})
@@ -262,18 +262,20 @@ def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_p
         # Write Markdown
         (out_path / slugify(name, lowercase=False)).with_suffix(".md").write_text(markdown)
 
-        # Return category
-        return category
+        # Return title and category
+        return title, category
 
     except Exception as e:
         logger.warning(f"Failed to convert external satellite README for {name}: {str(e)}")
     return None
 
 
-def convert_satellite_readme_gitlab(name: str, readme: str, project: Project, out_path: pathlib.Path) -> str | None:
+def convert_satellite_readme_gitlab(
+    name: str, readme: str, project: Project, out_path: pathlib.Path
+) -> tuple[str, str] | None:
     """
     Converts and copies a satellite README from a GitLab project. The output is written to `<out_path>/<satellite_type>.md`.
-    Returns the category (if satellite readme can be converted, else None).
+    Returns the title and category (if satellite readme can be converted, else None).
     """
     # Run everything in try-except in case no internet connection or other error
     try:
@@ -288,8 +290,8 @@ def convert_satellite_readme_gitlab(name: str, readme: str, project: Project, ou
         # Download README for the latest tag:
         markdown = project.files.raw(file_path=readme, ref=tags[0].name).decode()
 
-        # Extract category, language and parent classes
-        category, language, parent_classes, title = extract_front_matter(markdown)
+        # Extract title, category, language and parent classes
+        title, category, language, parent_classes = extract_front_matter(markdown, name)
 
         # Convert markdown
         markdown = convert_satellite_readme(
@@ -299,18 +301,20 @@ def convert_satellite_readme_gitlab(name: str, readme: str, project: Project, ou
         # Write Markdown
         (out_path / slugify(name, lowercase=False)).with_suffix(".md").write_text(markdown)
 
-        # Return category
-        return category
+        # Return title and category
+        return title, category
 
     except Exception as e:
         logger.warning(f"Failed to convert external satellite README for {name}: {str(e)}")
     return None
 
 
-def convert_satellite_readme_github(name: str, readme: str, repository: Repository, out_path: pathlib.Path) -> str | None:
+def convert_satellite_readme_github(
+    name: str, readme: str, repository: Repository, out_path: pathlib.Path
+) -> tuple[str, str] | None:
     """
     Converts and copies a satellite README from a GitHub project. The output is written to `<out_path>/<satellite_type>.md`.
-    Returns the category (if satellite readme can be converted, else None).
+    Returns the title and category (if satellite readme can be converted, else None).
     """
     # Run everything in try-except in case no internet connection or other error
     try:
@@ -325,8 +329,8 @@ def convert_satellite_readme_github(name: str, readme: str, repository: Reposito
         # Download README for the latest tag:
         markdown = base64.b64decode(repository.get_contents(path=readme, ref=tag.name).content).decode()
 
-        # Extract category, language and parent classes
-        category, language, parent_classes = extract_front_matter(markdown)
+        # Extract title, category, language and parent classes
+        title, category, language, parent_classes = extract_front_matter(markdown, name)
 
         # Convert markdown
         markdown = convert_satellite_readme(
@@ -336,8 +340,8 @@ def convert_satellite_readme_github(name: str, readme: str, repository: Reposito
         # Write Markdown
         (out_path / slugify(name, lowercase=False)).with_suffix(".md").write_text(markdown)
 
-        # Return category
-        return category
+        # Return title and category
+        return title, category
 
     except Exception as e:
         logger.warning(f"Failed to convert external satellite README for {name}: {str(e)}")
