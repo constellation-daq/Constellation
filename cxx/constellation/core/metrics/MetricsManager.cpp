@@ -55,11 +55,11 @@ void MetricsManager::updateSubscriptions(bool global, string_hash_set topic_subs
     subscribed_topics_ = std::move(topic_subscriptions);
 }
 
-void MetricsManager::registerMetric(std::shared_ptr<Metric> metric, bool user) {
+void MetricsManager::registerMetric(std::shared_ptr<Metric> metric, bool dynamic) {
     const auto name = std::string(metric->name());
 
     std::unique_lock metrics_lock {metrics_mutex_};
-    const auto [it, inserted] = metrics_.insert_or_assign(name, std::make_pair(std::move(metric), user));
+    const auto [it, inserted] = metrics_.insert_or_assign(name, std::make_pair(std::move(metric), dynamic));
     metrics_lock.unlock();
     ManagerLocator::getSinkManager().sendMetricNotification();
 
@@ -74,12 +74,12 @@ void MetricsManager::registerMetric(std::shared_ptr<Metric> metric, bool user) {
     LOG(logger_, DEBUG) << "Successfully registered metric " << name;
 }
 
-void MetricsManager::registerTimedMetric(std::shared_ptr<TimedMetric> metric, bool user) {
+void MetricsManager::registerTimedMetric(std::shared_ptr<TimedMetric> metric, bool dynamic) {
     const auto name = std::string(metric->name());
 
     // Add to metrics map
     std::unique_lock metrics_lock {metrics_mutex_};
-    const auto [it, inserted] = metrics_.insert_or_assign(name, std::make_pair(metric, user));
+    const auto [it, inserted] = metrics_.insert_or_assign(name, std::make_pair(metric, dynamic));
     metrics_lock.unlock();
     ManagerLocator::getSinkManager().sendMetricNotification();
 
@@ -89,7 +89,7 @@ void MetricsManager::registerTimedMetric(std::shared_ptr<TimedMetric> metric, bo
 
     // Now also add to timed metrics map
     std::unique_lock timed_metrics_lock {timed_metrics_mutex_};
-    timed_metrics_.insert_or_assign(name, std::make_pair(TimedMetricEntry(std::move(metric)), user));
+    timed_metrics_.insert_or_assign(name, std::make_pair(TimedMetricEntry(std::move(metric)), dynamic));
     timed_metrics_lock.unlock();
 
     LOG(logger_, DEBUG) << "Successfully registered timed metric " << name;
@@ -115,22 +115,25 @@ void MetricsManager::unregisterMetric(std::string_view name) {
     timed_metrics_lock.unlock();
 }
 
-void MetricsManager::unregisterMetrics(bool user) {
+void MetricsManager::unregisterAllMetrics() {
     std::unique_lock metrics_lock {metrics_mutex_};
-    if(!user) {
-        metrics_.clear();
-    } else {
-        std::erase_if(metrics_, [](const auto& item) { return item.second.second; });
-    }
+    metrics_.clear();
     metrics_lock.unlock();
     ManagerLocator::getSinkManager().sendMetricNotification();
 
     std::unique_lock timed_metrics_lock {timed_metrics_mutex_};
-    if(!user) {
-        timed_metrics_.clear();
-    } else {
-        std::erase_if(timed_metrics_, [](const auto& item) { return item.second.second; });
-    }
+    timed_metrics_.clear();
+    timed_metrics_lock.unlock();
+}
+
+void MetricsManager::unregisterDynamicMetrics() {
+    std::unique_lock metrics_lock {metrics_mutex_};
+    std::erase_if(metrics_, [](const auto& item) { return item.second.second; });
+    metrics_lock.unlock();
+    ManagerLocator::getSinkManager().sendMetricNotification();
+
+    std::unique_lock timed_metrics_lock {timed_metrics_mutex_};
+    std::erase_if(timed_metrics_, [](const auto& item) { return item.second.second; });
     timed_metrics_lock.unlock();
 }
 

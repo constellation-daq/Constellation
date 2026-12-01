@@ -135,7 +135,7 @@ void BaseSatellite::join() {
     }
     fsm_.unregisterStateCallback("extrasystoles");
     heartbeat_manager_.terminate();
-    ManagerLocator::getMetricsManager().unregisterMetrics();
+    ManagerLocator::getMetricsManager().unregisterAllMetrics();
 }
 
 void BaseSatellite::terminate() {
@@ -589,8 +589,8 @@ void BaseSatellite::reconfiguring_autonomy(const Configuration& config) {
 std::optional<std::string> BaseSatellite::initializing_wrapper(Configuration&& config) {
     initializing_autonomy(config);
 
-    // Reset user-registered metrics
-    utils::ManagerLocator::getMetricsManager().unregisterMetrics(true);
+    // Reset dynamically registered metrics
+    utils::ManagerLocator::getMetricsManager().unregisterDynamicMetrics();
 
     initializing(config);
 
