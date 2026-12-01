@@ -46,6 +46,9 @@ namespace {
                                   last_message_updated_.store(true);
                               }),
               topic_(std::move(topic)) {}
+
+        ~MetricsReceiver() override { stopPool(); }
+
         void waitSubscription() {
             while(!subscribed_.load()) {
                 std::this_thread::yield();
