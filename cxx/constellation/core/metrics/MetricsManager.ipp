@@ -28,8 +28,8 @@
 
 namespace constellation::metrics {
 
-    inline void MetricsManager::registerMetric(std::string name, std::string unit, std::string description, bool user) {
-        registerMetric(std::make_shared<metrics::Metric>(std::move(name), std::move(unit), std::move(description)), user);
+    inline void MetricsManager::registerMetric(std::string name, std::string unit, std::string description, bool dynamic) {
+        registerMetric(std::make_shared<metrics::Metric>(std::move(name), std::move(unit), std::move(description)), dynamic);
     };
 
     template <typename C>
@@ -39,7 +39,7 @@ namespace constellation::metrics {
                                              std::string description,
                                              std::chrono::steady_clock::duration interval,
                                              C value_callback,
-                                             bool user) {
+                                             bool dynamic) {
         std::function<std::optional<config::Scalar>()> value_callback_cast =
             [name, value_callback = std::move(value_callback)]() mutable -> std::optional<config::Scalar> {
             using R = std::invoke_result_t<C>;
@@ -59,7 +59,7 @@ namespace constellation::metrics {
         registerTimedMetric(
             std::make_shared<TimedMetric>(
                 std::move(name), std::move(unit), std::move(description), interval, std::move(value_callback_cast)),
-            user);
+            dynamic);
     }
 
     template <typename T> void MetricsManager::triggerMetric(std::string name, const T& value) {
