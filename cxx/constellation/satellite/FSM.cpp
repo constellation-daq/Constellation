@@ -197,6 +197,12 @@ std::pair<CSCP1Message::Type, std::string> FSM::reactCommand(TransitionCommand t
 void FSM::requestInterrupt(std::string_view reason) {
     LOG(logger_, DEBUG) << "Attempting to interrupt...";
 
+    const std::unique_lock lock {request_interrupt_mutex_, std::try_to_lock};
+    if(!lock.owns_lock()) {
+        LOG(logger_, DEBUG) << "Already interrupting";
+        return;
+    }
+
     // Wait until we are in a steady state
     while(!is_steady(state_.load())) {
         LOG_ONCE(logger_, DEBUG) << "Waiting for a steady state...";
