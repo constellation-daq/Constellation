@@ -105,8 +105,6 @@ namespace constellation::metrics {
          * Unregisters all metrics registered in the manager
          *
          * Equivalent to calling `unregisterMetric` for every registered metric.
-         *
-         * @param dynamic Only clear dynamically registered metrics if enabled, otherwise clear all metrics
          */
         CNSTLN_API void unregisterAllMetrics();
 
