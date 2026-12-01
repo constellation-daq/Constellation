@@ -47,8 +47,6 @@ namespace {
                               }),
               topic_(std::move(topic)) {}
 
-        ~MetricsReceiver() override { stopPool(); }
-
         void waitSubscription() {
             while(!subscribed_.load()) {
                 std::this_thread::yield();
@@ -135,8 +133,8 @@ TEST_CASE("Registering and unregistering dynamic metrics", "[core][metrics]") {
     REQUIRE_FALSE(metrics_after.contains("TEST_DYN"));
     REQUIRE_FALSE(metrics_after.contains("TEST_T_DYN"));
 
-    // Unregister non-registered metric
-    metrics_manager.unregisterMetric("TEST_2");
+    // Unregister all metric
+    metrics_manager.unregisterAllMetrics();
 }
 
 TEST_CASE("Receive triggered metric", "[core][metrics]") {
