@@ -96,9 +96,41 @@ TEST_CASE("Registering and unregistering metrics", "[core][metrics]") {
     metrics_manager.registerMetric("TEST", "u", "description");
     metrics_manager.registerTimedMetric("TEST_T", "t", "description", 100ms, []() { return 1; });
 
+    // Check that only two metrics are registered:
+    const auto metrics = metrics_manager.getMetricsDescriptions();
+    REQUIRE(metrics.size() == 2);
+
     // Unregister metric
     metrics_manager.unregisterMetric("TEST");
     metrics_manager.unregisterMetric("TEST_T");
+
+    // Unregister non-registered metric
+    metrics_manager.unregisterMetric("TEST_2");
+}
+
+TEST_CASE("Registering and unregistering dynamic metrics", "[core][metrics]") {
+    auto& metrics_manager = ManagerLocator::getMetricsManager();
+
+    // Register dynamic metrics
+    metrics_manager.registerMetric("TEST_DYN", "t", "description", true);
+    metrics_manager.registerTimedMetric("TEST_T_DYN", "t", "description", 100ms, []() { return 0; }, true);
+
+    // Register metrics
+    metrics_manager.registerMetric("TEST", "u", "description", false);
+    metrics_manager.registerTimedMetric("TEST_T", "t", "description", 100ms, []() { return 1; }, false);
+
+    // Check that all four metrics are registered:
+    const auto metrics_before = metrics_manager.getMetricsDescriptions();
+    REQUIRE(metrics_before.size() == 4);
+
+    // Unregister dynamic metrics and check that the others persist
+    metrics_manager.unregisterDynamicMetrics();
+    const auto metrics_after = metrics_manager.getMetricsDescriptions();
+    REQUIRE(metrics_after.size() == 2);
+    REQUIRE(metrics_after.contains("TEST"));
+    REQUIRE(metrics_after.contains("TEST_T"));
+    REQUIRE_FALSE(metrics_after.contains("TEST_DYN"));
+    REQUIRE_FALSE(metrics_after.contains("TEST_T_DYN"));
 
     // Unregister non-registered metric
     metrics_manager.unregisterMetric("TEST_2");
@@ -132,7 +164,7 @@ TEST_CASE("Receive triggered metric", "[core][metrics]") {
     REQUIRE(last_message->getMetric().getValue().get<int>() == 0);
 
     metrics_receiver.stopPool();
-    metrics_manager.unregisterMetrics();
+    metrics_manager.unregisterAllMetrics();
     ManagerLocator::getCHIRPManager()->forgetDiscoveredServices();
     ManagerLocator::getSinkManager().disableCMDPSending();
 }
@@ -185,7 +217,7 @@ TEST_CASE("Receive with STAT macros", "[core][metrics]") {
     REQUIRE(t_count == 1);
 
     metrics_receiver.stopPool();
-    metrics_manager.unregisterMetrics();
+    metrics_manager.unregisterAllMetrics();
     ManagerLocator::getCHIRPManager()->forgetDiscoveredServices();
     ManagerLocator::getSinkManager().disableCMDPSending();
 }
@@ -211,7 +243,7 @@ TEST_CASE("Receive timed metric", "[core][metrics]") {
     REQUIRE(metrics_receiver.getLastMessage()->getMetric().getValue().get<double>() == 3.14);
 
     metrics_receiver.stopPool();
-    metrics_manager.unregisterMetrics();
+    metrics_manager.unregisterAllMetrics();
     ManagerLocator::getCHIRPManager()->forgetDiscoveredServices();
     ManagerLocator::getSinkManager().disableCMDPSending();
 }
@@ -266,7 +298,7 @@ TEST_CASE("Receive timed metric with optional", "[core][metrics]") {
     REQUIRE(metrics_receiver.getLastMessage()->getMetric().getValue().get<double>() == std::numbers::pi);
 
     metrics_receiver.stopPool();
-    metrics_manager.unregisterMetrics();
+    metrics_manager.unregisterAllMetrics();
     ManagerLocator::getCHIRPManager()->forgetDiscoveredServices();
     ManagerLocator::getSinkManager().disableCMDPSending();
 }
@@ -289,7 +321,7 @@ TEST_CASE("Stat topic subscriptions", "[core][metrics]") {
     REQUIRE_FALSE(metrics_manager.shouldStat("SOME_OTHER_TOPIC"));
 
     metrics_receiver.stopPool();
-    metrics_manager.unregisterMetrics();
+    metrics_manager.unregisterAllMetrics();
     ManagerLocator::getCHIRPManager()->forgetDiscoveredServices();
     ManagerLocator::getSinkManager().disableCMDPSending();
 }
