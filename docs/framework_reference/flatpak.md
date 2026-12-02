@@ -36,7 +36,7 @@ For the Python dependencies [`req2flatpak`](https://github.com/johannesjh/req2fl
 
 ```sh
 pip install pip-tools req2flatpak
-pip-compile --extra cli --extra hdf5 --extra influx --extra lecroy --extra visa -o requirements.txt ../pyproject.toml
+pip-compile --unsafe-package ConstellationDAQ --extra all --strip-extras -o requirements.txt ../pyproject.toml
 req2flatpak -r requirements.txt -t cp313-x86_64 cp313-aarch64 -o pypi-dependencies.json
 ```
 
