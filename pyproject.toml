@@ -7,6 +7,8 @@ requires = ["meson-python"]
 
 [project]
 name = "ConstellationDAQ"
+import-namespaces = ["constellation"]
+import-names = ["constellation.core"]
 authors = [{name = "Constellation Authors"}]
 description = "The Autonomous Control and Data Acquisition System for Dynamic Experimental Setups"
 readme = "README.md"
