@@ -195,6 +195,7 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
     // Digital channels
     if(config.has("digital")) {
         // Enable digital acquisition
+        LOG(INFO) << "Enabling digital channels";
         const auto errors = command_errors(*scope, ":ENABle DIGital");
         if(!errors.empty()) {
             throw SatelliteError("Oscilloscope has no digital channels: " + range_to_string(errors));
@@ -221,6 +222,13 @@ void KeysightScopeSatellite::initializing(Configuration& config) {
             // The threshold is set per pod: channels 0-7 are pod 1, channels 8-15 pod 2
             configure(*scope, ":DIGital0:THReshold " + threshold, section, "threshold");
             configure(*scope, ":DIGital8:THReshold " + threshold, section, "threshold");
+        }
+    } else {
+        // Switch off all digital channels
+        LOG(INFO) << "Disabling digital channels";
+        scope->send(":DISABle DIGital");
+        for(unsigned number = 0; number < DIGITAL_CHANNELS; ++number) {
+            scope->send(":DIGital" + std::to_string(number) + ":DISPlay OFF");
         }
     }
 
