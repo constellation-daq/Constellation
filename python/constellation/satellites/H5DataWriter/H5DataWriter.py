@@ -237,9 +237,13 @@ class H5DataWriter(ReceiverSatellite):
                 return str(value)
             elif isinstance(value, (list, tuple)):
                 try:
-                    return np.array(value)
+                    array = np.array(value)
                 except (ValueError, TypeError):
                     return str(value)
+                if array.dtype.kind == "U":
+                    # Convert fixed-width UCS-4 strings which are not supported by HDF5
+                    return array.astype(h5py.string_dtype())
+                return array
             elif value is None:
                 return "None"
             return value
