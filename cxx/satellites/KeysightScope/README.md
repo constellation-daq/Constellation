@@ -235,3 +235,123 @@ The begin-of-run message holds the following tags:
 |-----|-------------|------|
 | `sources` | Waveform sources in block order, e.g. `CHANNEL1`, `CHANNEL3`, `PODALL` | List of strings |
 | `idn` | Identification string of the scope (`*IDN?`) | String |
+
+### Decoding data
+
+The below script can be used to read and plot waveforms stored with the *H5DataWriter* satellite:
+
+:::{dropdown} Python script to decode & plot waveforms
+:icon: code
+:color: secondary
+
+```python
+#!/usr/bin/env python3
+"""Read single channel of KeysightScope data from HDF5 file.
+
+Usage: read_channel.py data.h5 [--sender KeysightScope.Scope] [--channel channel1] [--plot]
+"""
+
+import argparse
+
+import h5py
+import numpy as np
+
+
+def preamble_values(preamble):
+    """Fields of :WAVeform:PREamble? as floats (format, type, points, count, xinc, xorg, xref, yinc, yorg, yref)."""
+    return [float(v) for v in preamble.split(",")[:10]]
+
+
+def read_channel(path, sender=None, channel=None):
+
+    with h5py.File(path, "r") as f:
+        senders = [k for k, g in f.items() if any(n.startswith("data_") for n in g)]
+        if sender is None:
+            if len(senders) != 1:
+                raise SystemExit(f"Pick sender with --sender, available: {senders}")
+            sender = senders[0]
+        try:
+            grp = f[sender]
+        except KeyError:
+            raise SystemExit(f"Pick sender with --sender, available: {senders}")
+
+        # Read BOR
+        block = None
+        sources = None
+        try:
+            bor_user = grp["BOR"]["user_tags"]
+            sources = bor_user.attrs["sources"]
+            if channel is None:
+                if len(sources) != 1:
+                    raise SystemExit(f"Pick channel with --channel, available: {sources}")
+                block = 0
+            block = [src.lower() for src in sources].index(channel.lower())
+        except KeyError:
+            raise SystemExit("Could not find list of sources in BOR tags")
+        except ValueError:
+            raise SystemExit(f"Channel {channel} not found, available: {sources}")
+
+        records = []
+        t = None
+        preamble = None
+        points = None
+        for name in sorted(n for n in grp if n.startswith("data_")):
+            # Get data record
+            rec = grp[name]
+
+            # Preambles are only stored for new readouts
+            if "preambles" in rec.attrs:
+                preambles = [p.decode() if isinstance(p, bytes) else str(p) for p in np.atleast_1d(rec.attrs["preambles"])]
+                preamble = preamble_values(preambles[block])
+                points = int(rec.attrs["points"]) if "points" in rec.attrs else int(preamble[2])
+            if preamble is None:
+                raise SystemExit(f"{name} has no preamble and none was seen in an earlier record")
+
+            fmt, wtype, _, _, xinc, xorg, xref, yinc, yorg, yref = preamble
+            digital = int(wtype) == 9
+
+            # Read blocks
+            blocks = sorted(n for n in rec if n.startswith("block_"))
+            if block >= len(blocks):
+                raise SystemExit(f"{name} has only {len(blocks)} blocks, requested block {block}")
+
+            raw = rec[blocks[block]][()]
+            if raw.dtype.itemsize == 1:
+                raw = raw.view("<u2" if digital else "<i2")
+            if raw.size == 0:
+                continue
+            raw = raw.reshape(-1, points)
+
+            if digital:
+                values = raw
+            else:
+                values = (raw.astype(np.float64) - yref) * yinc + yorg
+            records.append(values)
+            if t is None:
+                t = (np.arange(points) - xref) * xinc + xorg
+
+        return t, np.concatenate(records), digital
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("file")
+    ap.add_argument("--sender", help="Canonical name of the transmitter, e.g. KeysightScope.Scope")
+    ap.add_argument("--channel", help="Name of the channel, e.g. 'channel1' (case-insensitive)")
+    ap.add_argument("--plot", action="store_true")
+    args = ap.parse_args()
+
+    t, values, digital = read_channel(args.file, args.sender, args.channel)
+    print(f"{values.shape[0]} segments of {values.shape[1]} points, dt = {t[1] - t[0]:.3e} s, digital = {digital}")
+
+    if args.plot:
+        import matplotlib.pyplot as plt
+
+        for seg in values[:10]:
+            plt.plot(t * 1e9, seg, lw=0.8)
+        plt.xlabel("time / ns")
+        plt.ylabel("raw word" if digital else "voltage / V")
+        plt.show()
+```
+
+:::
