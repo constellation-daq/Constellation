@@ -265,29 +265,25 @@ def preamble_values(preamble):
 def read_channel(path, sender=None, channel=None):
 
     with h5py.File(path, "r") as f:
+        # Check selected sender
         senders = [k for k, g in f.items() if any(n.startswith("data_") for n in g)]
-        if sender is None:
-            if len(senders) != 1:
-                raise SystemExit(f"Pick sender with --sender, available: {senders}")
-            sender = senders[0]
-        try:
-            grp = f[sender]
-        except KeyError:
+        sender = sender or (senders[0] if len(senders) == 1 else None)
+        if sender not in senders:
             raise SystemExit(f"Pick sender with --sender, available: {senders}")
 
-        # Read BOR
-        block = None
-        sources = None
+        # Read channels from BOR tags
         try:
-            bor_user = grp["BOR"]["user_tags"]
-            sources = bor_user.attrs["sources"]
-            if channel is None:
-                if len(sources) != 1:
-                    raise SystemExit(f"Pick channel with --channel, available: {sources}")
-                block = 0
-            block = [src.lower() for src in sources].index(channel.lower())
+            sources = grp["BOR"]["user_tags"].attrs["sources"]
         except KeyError:
             raise SystemExit("Could not find list of sources in BOR tags")
+
+        if channel is None:
+            if len(sources) != 1:
+                raise SystemExit(f"Pick channel with --channel, available: {sources}")
+            channel = sources[0]
+
+        try:
+            block = [s.lower() for s in sources].index(channel.lower())
         except ValueError:
             raise SystemExit(f"Channel {channel} not found, available: {sources}")
 
