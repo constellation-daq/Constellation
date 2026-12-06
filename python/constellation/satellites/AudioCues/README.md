@@ -112,3 +112,20 @@ The `cues` section hols key-value pairs for each desired state, where the state 
 the target audio as parameter value. Cues are played when transitioning *into* the corresponding state.
 
 The special key `any` configures a catch-all cue played on every transition that does not have an individual cue.
+
+### Example Configuration
+
+```toml
+[AudioCues.Ping]
+volume = 0.85
+max_duration = 5.0
+fade_out = 1.0
+
+[AudioCues.Ping.cues]
+init = "https://assets.mixkit.co/active_storage/sfx/2626/2626.wav"
+launching = "https://assets.mixkit.co/active_storage/sfx/2602/2602.wav"
+interrupting = "https://assets.mixkit.co/active_storage/sfx/471/471.wav"
+starting = "https://assets.mixkit.co/active_storage/sfx/2290/2290.wav"
+stopping = "https://assets.mixkit.co/active_storage/sfx/714/714.wav"
+any = "https://assets.mixkit.co/active_storage/sfx/498/498.wav"
+```
