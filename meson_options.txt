@@ -27,6 +27,7 @@ option('build_satellites', type: 'boolean', value: true, description: 'Build sat
 option('satellite_dev_null_receiver', type: 'boolean', value: false, description: 'Build DevNullReceiver satellite')
 option('satellite_eudaq_native_writer', type: 'boolean', value: true, description: 'Build EudaqNativeWriter satellite')
 option('satellite_flight_recorder', type: 'boolean', value: true, description: 'Build FlightRecorder satellite')
+option('satellite_keysight_scope', type: 'boolean', value: true, description: 'Build Keysight Scope satellite')
 option('satellite_mattermost', type: 'boolean', value: false, description: 'Build Mattermost satellite')
 option('satellite_nextcloud_talk', type: 'boolean', value: false, description: 'Build NextcloudTalk satellite')
 option('satellite_random_transmitter', type: 'boolean', value: false, description: 'Build RandomTransmitter satellite')

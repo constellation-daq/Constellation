@@ -13,6 +13,7 @@ satellites_to_build = []
 subdir('DevNullReceiver')
 subdir('EudaqNativeWriter')
 subdir('FlightRecorder')
+subdir('KeysightScope')
 subdir('Mattermost')
 subdir('NextcloudTalk')
 subdir('RandomTransmitter')
