@@ -71,6 +71,10 @@ self.register_scheduled_metric("NAME", "unit", "description", interval, self.get
 
 The registered callback returns `None` the metric is not sent.
 
+```{caution}
+When metrics are registered in the initializer of a satellite, it is a static metric for which `dynamic=False` needs passed to the registration method.
+```
+
 Alternative, a metric can also be registered via the `schedule_metric` function decorator:
 
 ```python
