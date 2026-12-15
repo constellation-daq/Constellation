@@ -300,6 +300,19 @@ def test_emit_unregsitered_metric(monitoringsender: MyMonitoringSender, monitori
     assert record.getMessage() == "Cannot stat TEST: metric not registered"
 
 
+def test_reset_metrics(monitoringsender: MyMonitoringSender):
+    # ANSWER and TEST registered on construction
+    assert "ANSWER" in monitoringsender._metrics
+    assert "TEST" in monitoringsender._metrics
+
+    # Reset metrics
+    monitoringsender.reset_metrics()
+
+    # ANSWER still registered as scheduled metric, TEST not since dynamic metric
+    assert "ANSWER" in monitoringsender._metrics
+    assert "TEST" not in monitoringsender._metrics
+
+
 def test_notifications(monitoringsender: MyMonitoringSender, monitoringlistener: MyMonitoringListener):
     # Subscribe to notifications
     monitoringlistener.set_topics(["LOG?", "STAT?"])

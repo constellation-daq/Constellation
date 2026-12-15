@@ -19,6 +19,7 @@ from .cmdp import CMDPPublisher
 from .logging import ConstellationLogger, ZeroMQSocketLogHandler
 from .protocol.cmdp1 import LogLevel, Metric
 from .protocol.cscp1 import SatelliteState, states_except
+from .util import case_insensitive_dict
 
 T = TypeVar("T")
 P = ParamSpec("P")
@@ -29,7 +30,12 @@ DEFAULT_ALLOWED_STATES = states_except(
 
 
 @dataclass
-class ScheduledMetric(Metric):
+class DynamicMetric(Metric):
+    dynamic: bool
+
+
+@dataclass
+class ScheduledMetric(DynamicMetric):
     interval: float
     value_cb: Callable[[], Any]
     allowed_states: list[SatelliteState] | None
@@ -48,7 +54,7 @@ def schedule_metric(
 
         # Mark function as scheduled metric
         metric = ScheduledMetric(
-            func.__name__, unit, func.__doc__ if func.__doc__ else "", interval, lambda: None, allowed_states
+            func.__name__, unit, func.__doc__ if func.__doc__ else "", False, interval, lambda: None, allowed_states
         )
         setattr(metric, "raw_value_cb", wrapper)  # noqa: B010
         setattr(wrapper, "metric", metric)  # noqa: B010
@@ -99,7 +105,7 @@ class MonitoringSender(BaseSatelliteFrame):
         self._zmq_log_handler.transmitter = self._cmdp_publisher
 
         # Store registered metrics
-        self._metrics: dict[str, Metric | ScheduledMetric] = {}
+        self._metrics: case_insensitive_dict[DynamicMetric | ScheduledMetric] = case_insensitive_dict()
 
         # Add and register metrics added via function decorator
         self._metrics.update(self._get_scheduled_metrics())
@@ -121,10 +127,10 @@ class MonitoringSender(BaseSatelliteFrame):
         """Configure log handler for CMDP messaging via ZMQ."""
         self._cmdp_publisher.register_log(logger.name)
 
-    def register_metric(self, name: str, unit: str, description: str) -> None:
+    def register_metric(self, name: str, unit: str, description: str, dynamic: bool = True) -> None:
         """Register a manually triggered metric"""
         self._cmdp_publisher.register_stat(name, description)
-        metric = Metric(name, unit, description)
+        metric = DynamicMetric(name, unit, description, dynamic)
         self._metrics[metric.name] = metric
 
     def register_scheduled_metric(
@@ -135,10 +141,11 @@ class MonitoringSender(BaseSatelliteFrame):
         interval: float,
         value_cb: Callable[[], Any],
         allowed_states: list[SatelliteState] = DEFAULT_ALLOWED_STATES,
+        dynamic: bool = True,
     ) -> None:
         """Register a scheduled metric"""
         self._cmdp_publisher.register_stat(name, description)
-        metric = ScheduledMetric(name, unit, description, interval, value_cb, allowed_states)
+        metric = ScheduledMetric(name, unit, description, dynamic, interval, value_cb, allowed_states)
         self._metrics[metric.name] = metric
 
     def unregister_metric(self, metric_name: str) -> None:
@@ -147,16 +154,11 @@ class MonitoringSender(BaseSatelliteFrame):
         self._cmdp_publisher.unregister_stat(metric_name)
 
     def reset_metrics(self) -> None:
-        """Reset all metric
-
-        This removes all metrics and resets it to the ones added via the `@schedule_metric` decorator.
-        """
-        decorated_metrics = self._get_scheduled_metrics()
-        for metric_name in self._metrics:
-            if metric_name not in decorated_metrics:
-                self._cmdp_publisher.unregister_stat(metric_name)
-        self._metrics = {}
-        self._metrics.update(decorated_metrics)
+        """Remove all dynamic metrics"""
+        metrics_to_remove = [metric_name for metric_name, metric in self._metrics.items() if metric.dynamic]
+        for metric_name in metrics_to_remove:
+            self._cmdp_publisher.unregister_stat(metric_name)
+            self._metrics.pop(metric_name)
 
     def should_stat(self, metric_name) -> bool:
         """Checks if a metric has any subscribers"""

@@ -79,13 +79,23 @@ class Satellite(
             self.add_cscp_command("reconfigure", allowed_states=[SatelliteState.ORBIT], unpack_list=False)
 
         # Register metric for announcing new run ids
-        self.register_metric("RUN_ID", "", "Current run identifier. Updated when changed.")
-        self.register_metric("STATE", "", "Current satellite state. Updated when changed.")
+        self.register_metric("RUN_ID", "", "Current run identifier. Updated when changed.", dynamic=False)
+        self.register_metric("STATE", "", "Current satellite state. Updated when changed.", dynamic=False)
         self.register_scheduled_metric(
-            "CPU_LOAD_AVG", "%", "CPU load average.", 10, lambda: 100 * psutil.getloadavg()[0] / (psutil.cpu_count() or 1)
+            "CPU_LOAD_AVG",
+            "%",
+            "CPU load average.",
+            10,
+            lambda: 100 * psutil.getloadavg()[0] / (psutil.cpu_count() or 1),
+            dynamic=False,
         )
         self.register_scheduled_metric(
-            "MEM_AVAIL", "MiB", "Available memory in Megabytes.", 10, lambda: psutil.virtual_memory().available / 1024 / 1024
+            "MEM_AVAIL",
+            "MiB",
+            "Available memory in Megabytes.",
+            10,
+            lambda: psutil.virtual_memory().available / 1024 / 1024,
+            dynamic=False,
         )
         self.register_state_callback("telemetry", self._stat_state)
 
