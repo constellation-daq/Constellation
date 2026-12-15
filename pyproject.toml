@@ -7,6 +7,8 @@ requires = ["meson-python"]
 
 [project]
 name = "ConstellationDAQ"
+import-namespaces = ["constellation"]
+import-names = ["constellation.core"]
 authors = [{name = "Constellation Authors"}]
 description = "The Autonomous Control and Data Acquisition System for Dynamic Experimental Setups"
 readme = "README.md"
@@ -59,7 +61,20 @@ Homepage = "https://constellation.pages.desy.de/"
 Repository = "https://gitlab.desy.de/constellation/constellation"
 
 [project.optional-dependencies]
-# Dev components
+# Feature components
+cli = ["ipython", "traitlets", "pygments"]
+# Satellite components
+audio = ["pygame-ce"]
+hdf5 = ["h5py", "numpy"]
+influx = ["influxdb-client"]
+lecroy = ["lecrunch3>=3.0.3", "numpy"]
+particulars = ["pyusb"]
+standa = ["libximc>=3.0.4"]
+visa = ["pyvisa", "pyvisa-py", "pyserial", "zeroconf"]
+# All components
+all = ["ConstellationDAQ[cli,audio,hdf5,influx,lecroy,particulars,standa,visa]"]
+
+[dependency-groups]
 dev = [
     "build",
     "ruff",
@@ -71,6 +86,7 @@ test = [
     "pytest-cov",
     "pytest-sugar",
     "pytest-timeout",
+    "ConstellationDAQ[hdf5]",
 ]
 docs = [
     "sphinx",
@@ -89,16 +105,6 @@ docs = [
     "python-slugify",
     "PyGithub",
 ]
-# Feature components
-cli = ["ipython", "traitlets", "pygments"]
-# Satellite components
-hdf5 = ["h5py", "numpy"]
-influx = ["influxdb-client"]
-lecroy = ["lecrunch3>=3.0.3", "numpy"]
-particulars = ["pyusb"]
-standa = ["libximc>=3.0.4"]
-visa = ["pyvisa", "pyvisa-py", "pyserial", "zeroconf"]
-audio = ["pygame-ce"]
 
 [tool.meson-python.args]
 setup = ["--wrap-mode=forcefallback", "-Dimpl_py=enabled", "-Dimpl_cxx=disabled"]  # disable C++ by default

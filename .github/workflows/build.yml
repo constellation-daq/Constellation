@@ -146,7 +146,7 @@ jobs:
         run: pip install --upgrade pip setuptools meson-python meson ninja
 
       - name: Install Constellation
-        run: pip install --no-build-isolation -e .[test]
+        run: pip install --no-build-isolation -e . --group test
 
       - name: Test
         run: pytest --force-sugar --cov --cov-report term --cov-report xml:coverage.xml

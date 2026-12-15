@@ -8,7 +8,7 @@ RUN dnf install -y python3-pip
 
 # Set up and build Constellation
 RUN --mount=type=bind,rw,source=.,target=/constellation pip install --break-system-packages \
-    ./constellation[cli,hdf5,influx,lecroy,visa]
+    ./constellation[all]
 RUN --mount=type=bind,rw,source=.,target=/constellation meson setup build /constellation \
     -Dbuildtype=release \
     -Db_lto=true \

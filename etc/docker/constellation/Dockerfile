@@ -23,7 +23,7 @@ RUN apt-get install libpython$(python3 -c "import platform; print('.'.join(platf
 
 # Set up and build Constellation
 RUN --mount=type=bind,rw,source=.,target=/constellation pip install --break-system-packages \
-    ./constellation[cli,hdf5,influx,lecroy,visa]
+    ./constellation[all]
 RUN --mount=type=bind,rw,source=.,target=/constellation meson setup build /constellation \
     -Dbuildtype=release \
     -Db_lto=true \

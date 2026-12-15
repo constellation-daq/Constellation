@@ -176,7 +176,7 @@ variables:
 .build-py:
   stage: build
   script:
-    - pip install --no-build-isolation -e .[dev]
+    - pip install --no-build-isolation -e . --group dev
     - python3 -m build
   <<: *python-rules
 
@@ -286,7 +286,7 @@ build:python-3.11:
   stage: test
   needs: []
   script:
-    - pip install --no-build-isolation -e .[test,hdf5]
+    - pip install --no-build-isolation -e . --group test
     - pytest --force-sugar --junitxml=junit.xml
   artifacts:
     expire_in: 1 week
@@ -396,7 +396,7 @@ lint:coverage-py:
       artifacts: false
       optional: true
   script:
-    - pip install --no-build-isolation -e .[test,hdf5]
+    - pip install --no-build-isolation -e . --group test
     - pytest --force-sugar --cov --cov-report term --cov-report xml:coverage.xml
   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
   artifacts:
@@ -442,7 +442,7 @@ lint:basedpyright:
     - .python-venv
     - .python-3.11
   script:
-    - pip install --no-build-isolation -e .[dev,test,cli,audio,hdf5,influx,lecroy,particulars,standa,visa]
+    - pip install --no-build-isolation -e .[all] --group dev --group test
     - basedpyright python --gitlabcodequality code-quality-report.json
   artifacts:
     reports:
@@ -609,7 +609,7 @@ docs:html:
     - job: docs:doxygen
       artifacts: true
   script:
-    - pip install --no-build-isolation -e .[docs]
+    - pip install --no-build-isolation -e . --group docs
     - make -C docs html
     - mv docs/build/html html
     - echo "{\"HTML\":[{\"external_link\":{\"label\":\"Website Preview\",\"url\":\"https://$CI_PROJECT_NAMESPACE.$CI_PAGES_DOMAIN/-/$CI_PROJECT_NAME/-/jobs/$CI_JOB_ID/artifacts/html/index.html\"}}]}" > website_preview.json
@@ -635,7 +635,7 @@ docs:pdf:
     - job: docs:doxygen
       artifacts: true
   script:
-    - pip install --no-build-isolation -e .[docs]
+    - pip install --no-build-isolation -e . --group docs
     - make -C docs latexpdf
     - mkdir pdf && mv docs/build/latex/*.pdf pdf
     - echo "{\"PDF\":[{\"external_link\":{\"label\":\"Operator Guide\",\"url\":\"https://$CI_PROJECT_NAMESPACE.$CI_PAGES_DOMAIN/-/$CI_PROJECT_NAME/-/jobs/$CI_JOB_ID/artifacts/pdf/operator_guide.pdf\"}},{\"external_link\":{\"label\":\"Application Developer Guide\",\"url\":\"https://$CI_PROJECT_NAMESPACE.$CI_PAGES_DOMAIN/-/$CI_PROJECT_NAME/-/jobs/$CI_JOB_ID/artifacts/pdf/application_development_guide.pdf\"}},{\"external_link\":{\"label\":\"Framework Development Guide\",\"url\":\"https://$CI_PROJECT_NAMESPACE.$CI_PAGES_DOMAIN/-/$CI_PROJECT_NAME/-/jobs/$CI_JOB_ID/artifacts/pdf/framework_development_guide.pdf\"}}]}" > pdf_documentation.json
@@ -657,7 +657,7 @@ docs:spelling:
     - job: docs:doxygen
       artifacts: true
   script:
-    - pip install --no-build-isolation -e .[docs]
+    - pip install --no-build-isolation -e . --group docs
     - make -C docs spelling
 
 # deploy stage

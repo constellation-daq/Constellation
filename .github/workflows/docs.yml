@@ -31,7 +31,7 @@ jobs:
         run: pip install --upgrade pip setuptools meson-python meson ninja
 
       - name: Install Constellation
-        run: pip install --no-build-isolation -e .[docs]
+        run: pip install --no-build-isolation -e .--group docs
 
       - name: Generate Doxygen
         run: |
