@@ -22,7 +22,6 @@ from .conftest import DEFAULT_SEND_PORT
 class MyMonitoringSender(MonitoringSender):
     def __init__(self, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
-        self.reset_metrics()
         self.register_metric("TEST", "", "Some random test value.")
 
     @schedule_metric("", 0.01)

@@ -52,7 +52,6 @@ class LakeShore218(Satellite):
         )
 
         # Register metrics
-        self.reset_metrics()
         for n in range(8):
             self.register_scheduled_metric(
                 channel_names[n], "K", f"Temperature of channel {n}", sampling_interval, partial(self._get_temp, n + 1)

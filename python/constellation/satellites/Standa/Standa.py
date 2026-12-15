@@ -47,7 +47,6 @@ class Standa(Satellite):
 
         self.calibrate_on_launch = config.get_bool("calibrate_on_launch", False)
 
-        self.reset_metrics()
         # Register scheduled metrics of positions
         for axis, motor in self._motors.items():
             unit = motor.unit

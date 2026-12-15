@@ -238,6 +238,10 @@ class Satellite(
         user code is executed.
 
         """
+        # Reset dynamic metrics
+        self.reset_metrics()
+
+        # Read autonomy config
         config_autonomy = config.get_section("_autonomy", {})
         self.role = config_autonomy.get_enum(CHPRole, "role", CHPRole.DYNAMIC)
         self.max_heartbeat_interval = config_autonomy.get_int("max_heartbeat_interval", 30, min_val=0)
