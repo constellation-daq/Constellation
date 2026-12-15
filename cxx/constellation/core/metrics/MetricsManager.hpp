@@ -53,8 +53,9 @@ namespace constellation::metrics {
          * Register a (manually triggered) metric
          *
          * @param metric Shared pointer to the metric
+         * @param dynamic Boolean indicating a dynamically registered metric
          */
-        CNSTLN_API void registerMetric(std::shared_ptr<Metric> metric);
+        CNSTLN_API void registerMetric(std::shared_ptr<Metric> metric, bool dynamic = false);
 
         /**
          * Register a (manually triggered) metric
@@ -62,15 +63,17 @@ namespace constellation::metrics {
          * @param name Unique topic of the metric
          * @param unit Unit of the provided value
          * @param description Description of the metric
+         * @param dynamic Boolean indicating a dynamically registered metric
          */
-        void registerMetric(std::string name, std::string unit, std::string description);
+        void registerMetric(std::string name, std::string unit, std::string description, bool dynamic = false);
 
         /**
          * Register a timed metric
          *
          * @param metric Shared pointer to the timed metric
+         * @param dynamic Boolean indicating a dynamically registered metric
          */
-        CNSTLN_API void registerTimedMetric(std::shared_ptr<TimedMetric> metric);
+        CNSTLN_API void registerTimedMetric(std::shared_ptr<TimedMetric> metric, bool dynamic = false);
 
         /**
          * Register a timed metric
@@ -80,6 +83,7 @@ namespace constellation::metrics {
          * @param description Description of the metric
          * @param interval Interval in which to send the metric
          * @param value_callback Callback to determine the current value of the metric
+         * @param dynamic Boolean indicating a dynamically registered metric
          */
         template <typename C>
             requires std::invocable<C>
@@ -87,7 +91,8 @@ namespace constellation::metrics {
                                  std::string unit,
                                  std::string description,
                                  std::chrono::steady_clock::duration interval,
-                                 C value_callback);
+                                 C value_callback,
+                                 bool dynamic = false);
 
         /**
          * Unregister a previously registered metric from the manager
@@ -101,7 +106,15 @@ namespace constellation::metrics {
          *
          * Equivalent to calling `unregisterMetric` for every registered metric.
          */
-        CNSTLN_API void unregisterMetrics();
+        CNSTLN_API void unregisterAllMetrics();
+
+        /**
+         * Unregisters all dynamically registered metrics from the manager
+         *
+         * This removes all metrics that have been registered with the `dynamic` flag set. Can be used to clear metrics set
+         * by user code e.g. in the initialization of the satellite.
+         */
+        CNSTLN_API void unregisterDynamicMetrics();
 
         /**
          * Check if a metric should be send given the subscription status
@@ -173,11 +186,11 @@ namespace constellation::metrics {
         mutable std::mutex subscription_mutex_;
 
         // Contains all metrics, including timed ones
-        utils::string_hash_map<std::shared_ptr<Metric>> metrics_;
+        utils::string_hash_map<std::pair<std::shared_ptr<Metric>, bool>> metrics_;
         mutable std::mutex metrics_mutex_;
 
         // Only timed metrics for background thread
-        utils::string_hash_map<TimedMetricEntry> timed_metrics_;
+        utils::string_hash_map<std::pair<TimedMetricEntry, bool>> timed_metrics_;
         std::mutex timed_metrics_mutex_;
 
         // Queue for manually triggered metrics

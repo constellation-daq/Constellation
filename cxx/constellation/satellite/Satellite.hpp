@@ -168,7 +168,7 @@ namespace constellation::satellite {
          * @param unit Unit of the provided value
          * @param description Description of the metric
          */
-        static void register_metric(std::string name, std::string unit, std::string description);
+        void register_metric(std::string name, std::string unit, std::string description);
 
         /**
          * @brief Register a metric which will be emitted in regular intervals, evaluated from the provided function
@@ -181,11 +181,11 @@ namespace constellation::satellite {
          */
         template <typename C>
             requires std::invocable<C>
-        static void register_timed_metric(std::string name,
-                                          std::string unit,
-                                          std::string description,
-                                          std::chrono::steady_clock::duration interval,
-                                          C value_callback);
+        void register_timed_metric(std::string name,
+                                   std::string unit,
+                                   std::string description,
+                                   std::chrono::steady_clock::duration interval,
+                                   C value_callback);
 
         /**
          * @brief Register a metric which will be emitted in regular intervals, evaluated from the provided function
