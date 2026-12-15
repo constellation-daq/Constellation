@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: CC-BY-4.0 OR EUPL-1.2
 title: "Particulars Laser Controller"
 description: "Satellite to control particulars lasers"
-category: "Uncategorized"
+category: "Laser Controllers"
 ---
 
 ## Description
