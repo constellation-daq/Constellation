@@ -32,6 +32,11 @@
       "name": "TTi QL355TP",
       "type": "github",
       "website": "https://github.com/jedi-demo/TTi-QL355TP-satellite"
+    },
+    {
+      "name": "Minichiller / Unichiller OLE",
+      "type": "github",
+      "website": "https://github.com/jedi-demo/Huber_Chiller"
     }
   ]
 }
