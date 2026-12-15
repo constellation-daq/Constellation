@@ -52,8 +52,9 @@ dependency('libcurl', include_type: 'system', default_options: [
   'tftp=disabled',
   'default_library=static',
   'warning_level=0',
+  'werror=false',
 ])
-cpr_dep = dependency('cpr', include_type: 'system', default_options: ['tests=disabled', 'default_library=static', 'warning_level=0'])
+cpr_dep = dependency('cpr', include_type: 'system', default_options: ['tests=disabled', 'default_library=static', 'warning_level=0', 'werror=false'])
 
 satellite_type = 'Mattermost'
 

@@ -39,6 +39,13 @@ namespace constellation::protocol::CHP {
         IS_EXTRASYSTOLE = 0x80,
     };
 
+} // namespace constellation::protocol::CHP
+
+// Message flags exceeds default enum value limits of magic_enum (-128, 127)
+ENUM_SET_RANGE(constellation::protocol::CHP::MessageFlags, 0, 255);
+
+namespace constellation::protocol::CHP {
+
     /** Satellite roles, representing a combination of message flags */
     enum class Role : std::uint8_t {
         NONE,      ///< No Flags
