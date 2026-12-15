@@ -2,40 +2,40 @@
   "external_satellites": [
     {
       "name": "Adenium",
-      "type": "gitlab",
+      "source": "gitlab",
       "readme": "source/constellation/README.md",
       "website": "https://gitlab.desy.de/beam-telescopes/adenium"
     },
     {
       "name": "CMS Pixel / pxar",
-      "type": "github",
+      "source": "github",
       "readme": "constellation/README.md",
       "website": "https://github.com/simonspa/pxar/tree/cnstln-testbeam-extend"
     },
     {
       "name": "AIDA-2020 TLU / aidatlu",
-      "type": "github",
+      "source": "github",
       "readme": "aidatlu/constellation/README.md",
       "website": "https://github.com/SiLab-Bonn/aidatlu"
     },
     {
       "name": "MaxiGaugeTPG366",
-      "type": "gitlab",
+      "source": "gitlab",
       "website": "https://gitlab.desy.de/madmax/hamburg/maxigaugetpg366-satellite"
     },
     {
       "name": "AMIModel1700LLI",
-      "type": "gitlab",
+      "source": "gitlab",
       "website": "https://gitlab.desy.de/madmax/hamburg/amimodel1700lli-satellite"
     },
     {
       "name": "TTi QL355TP",
-      "type": "github",
+      "source": "github",
       "website": "https://github.com/jedi-demo/TTi-QL355TP-satellite"
     },
     {
       "name": "Minichiller / Unichiller OLE",
-      "type": "github",
+      "source": "github",
       "website": "https://github.com/jedi-demo/Huber_Chiller"
     }
   ]

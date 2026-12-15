@@ -238,7 +238,7 @@ else:
     with ext_satellites_json.open() as ext_satellites_json_file:
         ext_satellites = json.load(ext_satellites_json_file)["external_satellites"]
         for satellite_json in ext_satellites:
-            source = satellite_json["type"] if "type" in satellite_json else "website"
+            source = satellite_json["source"] if "source" in satellite_json else "website"
             satellite_name = satellite_json["name"]
             website = satellite_json["website"]
             readme = satellite_json["readme"] if "readme" in satellite_json else "README.md"
