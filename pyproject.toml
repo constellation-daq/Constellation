@@ -12,7 +12,7 @@ import-names = ["constellation.core"]
 authors = [{name = "Constellation Authors"}]
 description = "The Autonomous Control and Data Acquisition System for Dynamic Experimental Setups"
 readme = "README.md"
-license = {text = "EUPL-1.2"}
+license = "EUPL-1.2"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python",
@@ -23,8 +23,6 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Programming Language :: C++",
     "Operating System :: Unix",
-    "License :: OSI Approved",
-    "License :: OSI Approved :: European Union Public Licence 1.2 (EUPL 1.2)",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering",
 ]
