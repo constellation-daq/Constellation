@@ -43,7 +43,7 @@ class ReceiverSatellite(Satellite):
         super().__init__(*args, **kwargs)
 
         self.log_cdtp = self.get_logger("DATA")
-        self.register_metric("OUTPUT_FILE", "", "Current output file path. Updated when changed.")
+        self.register_metric("OUTPUT_FILE", "", "Current output file path. Updated when changed.", dynamic=False)
 
     def _pre_initializing_hook(self, config: Configuration) -> None:
         """Configure values specific for all ReceiverSatellite-type classes."""

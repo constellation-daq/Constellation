@@ -66,7 +66,6 @@ class LeCroySatellite(TransmitterSatellite):
         self.bor["sampling_period"] = float(self._settings["TIME_DIV"].split(b" ")[1])
         self.bor["channels"] = ",".join([str(c) for c in self._channels])
 
-        self.reset_metrics()
         self._last_waveform = {}
         for channel in self._channels:
             self.register_scheduled_metric(
