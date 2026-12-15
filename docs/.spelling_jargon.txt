@@ -110,3 +110,5 @@ Picoammeter
 endian
 ToA
 hackathon
+setpoint
+Tmax
