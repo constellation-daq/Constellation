@@ -271,7 +271,7 @@ def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_p
 
 
 def convert_satellite_readme_gitlab(
-    name: str, readme: str, project: Project, out_path: pathlib.Path
+    name: str, readme: str, website: str, project: Project, out_path: pathlib.Path
 ) -> tuple[str, str] | None:
     """
     Converts and copies a satellite README from a GitLab project. The output is written to `<out_path>/<satellite_type>.md`.
@@ -279,8 +279,6 @@ def convert_satellite_readme_gitlab(
     """
     # Run everything in try-except in case no internet connection or other error
     try:
-        website = project.web_url
-
         # Check if this project has a tag, if not, skip
         tags = project.tags.list(order_by="updated", sort="desc")
         if not tags:
@@ -310,7 +308,7 @@ def convert_satellite_readme_gitlab(
 
 
 def convert_satellite_readme_github(
-    name: str, readme: str, repository: Repository, out_path: pathlib.Path
+    name: str, readme: str, website: str, repository: Repository, out_path: pathlib.Path
 ) -> tuple[str, str] | None:
     """
     Converts and copies a satellite README from a GitHub project. The output is written to `<out_path>/<satellite_type>.md`.
@@ -318,8 +316,6 @@ def convert_satellite_readme_github(
     """
     # Run everything in try-except in case no internet connection or other error
     try:
-        website = repository.html_url
-
         # Check if this project has a tag, if not, skip
         tag = next(iter(repository.get_tags()), None)
         if not tag:

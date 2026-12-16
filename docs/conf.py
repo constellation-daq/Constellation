@@ -225,7 +225,7 @@ else:
         glproject = gl.projects.get(glproject.id)
         satellite_name = glproject.name
         satellite_title_category = copy_satellite_docs.convert_satellite_readme_gitlab(
-            satellite_name, "README.md", glproject, docsdir / "satellites"
+            satellite_name, "README.md", glproject.web_url, glproject, docsdir / "satellites"
         )
         if satellite_title_category:
             satellite_title, satellite_category = satellite_title_category
@@ -249,7 +249,7 @@ else:
                 project_path = parsed.path.strip("/")
                 glproject = gl.projects.get(project_path)
                 satellite_title_category = copy_satellite_docs.convert_satellite_readme_gitlab(
-                    satellite_name, readme, glproject, docsdir / "satellites"
+                    satellite_name, readme, website, glproject, docsdir / "satellites"
                 )
             elif source == "github":
                 parsed = urlparse(website)
@@ -259,7 +259,7 @@ else:
                 gh = github.Github()
                 repo = gh.get_repo(f"{owner}/{repo_name}")
                 satellite_title_category = copy_satellite_docs.convert_satellite_readme_github(
-                    satellite_name, readme, repo, docsdir / "satellites"
+                    satellite_name, readme, website, repo, docsdir / "satellites"
                 )
             else:
                 satellite_title_category = copy_satellite_docs.convert_satellite_readme_ext(
