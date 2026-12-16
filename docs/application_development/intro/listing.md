@@ -31,19 +31,19 @@ To add a satellite to the library, a README file that complies with the conventi
 
 ```json
 {
-  "name": "MyInstrument",
-  "type": "website",
+  "type": "MyInstrument",
+  "source": "website",
   "readme": "https://gitlab.example.com/myinstrument/-/raw/main/source/README.md",
   "website": "https://example.com/myinstrument"
 },
 {
-  "name": "MyOtherInstrument",
-  "type": "gitlab",
+  "type": "MyOtherInstrument",
+  "source": "gitlab",
   "website": "https://gitlab.example.com/myproject/myinstrument"
 },
 ```
 
-The `type` parameter defines how the satellite information is interpreted. The following values are supported:
+The `source` parameter defines how the satellite information is interpreted. The following values are supported:
 
 * `gitlab` or `github`: The satellite information points to a public GitLab or GitHub repository. In this case, the `website`
   parameter should point to the URL of the repository and the `readme` parameter should provide the *relative path* of the
