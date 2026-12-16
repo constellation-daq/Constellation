@@ -132,6 +132,12 @@ namespace constellation::metrics {
          */
         const config::Scalar& getValue() const { return value_; }
 
+        /**
+         * @brief Obtain the metric value in the given type
+         * @return Value of the metric
+         */
+        template <typename T> T get() const { return value_.get<T>(); }
+
         /** Assemble metric via msgpack for message payload */
         CNSTLN_API message::PayloadBuffer assemble() const;
 
