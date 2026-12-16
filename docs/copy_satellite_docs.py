@@ -36,9 +36,9 @@ def guess_language(path: pathlib.Path) -> str:
 
 def find_satellite_header(language: str, directory: pathlib.Path) -> tuple[pathlib.Path, str] | None:
     """
-    Find the header file of a satellite in the specified directory and the class name.
-    For C++, this assumes the `NameSatellite.hpp` naming scheme.
-    For Python, this assumes the `from .XXX import Name` in `__main__` scheme.
+    Find the header file of a satellite in the specified directory and the class name / satellite type.
+    For C++, this assumes the `TypeSatellite.hpp` naming scheme.
+    For Python, this assumes the `from .XXX import Type` in `__main__` scheme.
     """
     if language == "C++":
         for file in directory.glob("*Satellite.hpp"):
@@ -52,15 +52,15 @@ def find_satellite_header(language: str, directory: pathlib.Path) -> tuple[pathl
                 # Search for an import statement that imports the desired class  (e.g. `from .Mariner import Mariner`)
                 match = re.search(r"from\s+\.(\w+)\s+import\s+(\w+)", content)
                 if match:
-                    # Extract the module and satellite name from the import statement
+                    # Extract the module and satellite type from the import statement
                     py_file = directory / f"{match.group(1)}.py"
-                    name = match.group(2)
+                    satellite_type = match.group(2)
                     if py_file.exists():
-                        return py_file, name
+                        return py_file, satellite_type
     return None
 
 
-def extract_parent_classes(language: str, satellite_header: pathlib.Path, satellite_name: str) -> list[str] | None:
+def extract_parent_classes(language: str, satellite_header: pathlib.Path, satellite_type: str) -> list[str] | None:
     """
     Extract the parent classes from the C++ header file or Python __main__ file
     """
@@ -68,12 +68,12 @@ def extract_parent_classes(language: str, satellite_header: pathlib.Path, satell
         content = file.read()
         if language == "C++":
             # Regular expression to find the parent class in C++ inheritance declaration
-            match = re.search(rf"class\s+{satellite_name}\s*(?:final)?\s*:\s*public\s+((?:\w+::)*(\w*Satellite))\b", content)
+            match = re.search(rf"class\s+{satellite_type}\s*(?:final)?\s*:\s*public\s+((?:\w+::)*(\w*Satellite))\b", content)
             if match:
                 return [match.group(2)]
         elif language == "Python":
             # Regex to match Python class inheritance (might be multiple)
-            match = re.search(rf"class\s+{satellite_name}\s*\((.+)\):", content)
+            match = re.search(rf"class\s+{satellite_type}\s*\((.+)\):", content)
             if match:
                 # split multiple classes, remove whitespaces
                 return match.group(1).replace(" ", "").split(",")
@@ -221,13 +221,13 @@ def convert_satellite_readme_repo(in_path: pathlib.Path, out_path: pathlib.Path)
     # Find parent classes
     header_result = find_satellite_header(language, in_path.parent)
     if header_result:
-        satellite_header, satellite_name = header_result
-        logger.verbose(f"Satellite definition file for {satellite_name}: {satellite_header}")
-        parent_classes = extract_parent_classes(language, satellite_header, satellite_name)
+        satellite_header, satellite_type = header_result
+        logger.verbose(f"Satellite definition file for {satellite_type}: {satellite_header}")
+        parent_classes = extract_parent_classes(language, satellite_header, satellite_type)
         if parent_classes:
             logger.verbose(f"Appending parent classes: {parent_classes}")
         else:
-            logger.warning(f"No parent classes for {satellite_name} found in {satellite_header}")
+            logger.warning(f"No parent classes for {satellite_type} found in {satellite_header}")
             parent_classes = []
     else:
         logger.warning(f"No satellite definition found in {in_path.parent}")
@@ -242,7 +242,9 @@ def convert_satellite_readme_repo(in_path: pathlib.Path, out_path: pathlib.Path)
     return title, in_path.parent.name, category
 
 
-def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_path: pathlib.Path) -> tuple[str, str] | None:
+def convert_satellite_readme_ext(
+    satellite_type: str, readme_url: str, website: str, out_path: pathlib.Path
+) -> tuple[str, str] | None:
     """
     Converts and copies an external satellite README. The output is written to `<out_path>/<satellite_type>.md`.
     Returns the title and category (if external satellite readme can be converted, else None).
@@ -254,24 +256,24 @@ def convert_satellite_readme_ext(name: str, readme_url: str, website: str, out_p
         markdown = request.read().decode()
 
         # Extract title, category, language and parent classes
-        title, category, language, parent_classes = extract_front_matter(markdown, name)
+        title, category, language, parent_classes = extract_front_matter(markdown, satellite_type)
 
         # Convert markdown
         markdown = convert_satellite_readme(markdown, language, parent_classes, {"Website": f"[{website}]({website})"})
 
         # Write Markdown
-        (out_path / slugify(name, lowercase=False)).with_suffix(".md").write_text(markdown)
+        (out_path / slugify(satellite_type, lowercase=False)).with_suffix(".md").write_text(markdown)
 
         # Return title and category
         return title, category
 
     except Exception as e:
-        logger.warning(f"Failed to convert external satellite README for {name}: {str(e)}")
+        logger.warning(f"Failed to convert external satellite README for {satellite_type}: {str(e)}")
     return None
 
 
 def convert_satellite_readme_gitlab(
-    name: str, readme: str, website: str, project: Project, out_path: pathlib.Path
+    satellite_type: str, readme: str, website: str, project: Project, out_path: pathlib.Path
 ) -> tuple[str, str] | None:
     """
     Converts and copies a satellite README from a GitLab project. The output is written to `<out_path>/<satellite_type>.md`.
@@ -282,14 +284,14 @@ def convert_satellite_readme_gitlab(
         # Check if this project has a tag, if not, skip
         tags = project.tags.list(order_by="updated", sort="desc")
         if not tags:
-            logger.info(f"Skipping {name} because repository does not provide any tag")
+            logger.info(f"Skipping {satellite_type} because repository does not provide any tag")
             return None
 
         # Download README for the latest tag:
         markdown = project.files.raw(file_path=readme, ref=tags[0].name).decode()
 
         # Extract title, category, language and parent classes
-        title, category, language, parent_classes = extract_front_matter(markdown, name)
+        title, category, language, parent_classes = extract_front_matter(markdown, satellite_type)
 
         # Convert markdown
         markdown = convert_satellite_readme(
@@ -297,18 +299,18 @@ def convert_satellite_readme_gitlab(
         )
 
         # Write Markdown
-        (out_path / slugify(name, lowercase=False)).with_suffix(".md").write_text(markdown)
+        (out_path / slugify(satellite_type, lowercase=False)).with_suffix(".md").write_text(markdown)
 
         # Return title and category
         return title, category
 
     except Exception as e:
-        logger.warning(f"Failed to convert external satellite README for {name}: {str(e)}")
+        logger.warning(f"Failed to convert external satellite README for {satellite_type}: {str(e)}")
     return None
 
 
 def convert_satellite_readme_github(
-    name: str, readme: str, website: str, repository: Repository, out_path: pathlib.Path
+    satellite_type: str, readme: str, website: str, repository: Repository, out_path: pathlib.Path
 ) -> tuple[str, str] | None:
     """
     Converts and copies a satellite README from a GitHub project. The output is written to `<out_path>/<satellite_type>.md`.
@@ -319,14 +321,14 @@ def convert_satellite_readme_github(
         # Check if this project has a tag, if not, skip
         tag = next(iter(repository.get_tags()), None)
         if not tag:
-            logger.info(f"Skipping {name} because repository does not provide any tag")
+            logger.info(f"Skipping {satellite_type} because repository does not provide any tag")
             return None
 
         # Download README for the latest tag:
         markdown = base64.b64decode(repository.get_contents(path=readme, ref=tag.name).content).decode()
 
         # Extract title, category, language and parent classes
-        title, category, language, parent_classes = extract_front_matter(markdown, name)
+        title, category, language, parent_classes = extract_front_matter(markdown, satellite_type)
 
         # Convert markdown
         markdown = convert_satellite_readme(
@@ -334,11 +336,11 @@ def convert_satellite_readme_github(
         )
 
         # Write Markdown
-        (out_path / slugify(name, lowercase=False)).with_suffix(".md").write_text(markdown)
+        (out_path / slugify(satellite_type, lowercase=False)).with_suffix(".md").write_text(markdown)
 
         # Return title and category
         return title, category
 
     except Exception as e:
-        logger.warning(f"Failed to convert external satellite README for {name}: {str(e)}")
+        logger.warning(f"Failed to convert external satellite README for {satellite_type}: {str(e)}")
     return None
