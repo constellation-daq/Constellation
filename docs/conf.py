@@ -242,6 +242,7 @@ else:
             satellite_type = satellite_json["type"]
             website = satellite_json["website"]
             readme = satellite_json["readme"] if "readme" in satellite_json else "README.md"
+            title = satellite_json["title"] if "title" in satellite_json else None
 
             if source == "gitlab":
                 parsed = urlparse(website)
@@ -269,7 +270,7 @@ else:
             if satellite_title_category is not None:
                 satellite_title, satellite_category = satellite_title_category
                 satellites.setdefault(satellite_category, []).append(
-                    f"{satellite_title} 🌐 <{slugify(satellite_type, lowercase=False)}>"
+                    f"{title if title else satellite_title} 🌐 <{slugify(satellite_type, lowercase=False)}>"
                 )
 
 # Create tocs for categories

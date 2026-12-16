@@ -54,3 +54,6 @@ The `source` parameter defines how the satellite information is interpreted. The
 * `website`: The satellite information is hosted on a website with no version information. Here, the `website` parameter
   should point to the description of the satellite or project, while the `readme` parameter needs to point to the raw
   Markdown-formatted file, not to a rendered HTML representation.
+
+An optional `title` parameter can be added in order to overwrite the title provided in the target README file of the satellite,
+e.g. in order to shorten the name to better fit into the page layout.
