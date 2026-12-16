@@ -22,7 +22,6 @@ from .conftest import DEFAULT_SEND_PORT
 class MyMonitoringSender(MonitoringSender):
     def __init__(self, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
-        self.reset_metrics()
         self.register_metric("TEST", "", "Some random test value.")
 
     @schedule_metric("", 0.01)
@@ -298,6 +297,19 @@ def test_emit_unregsitered_metric(monitoringsender: MyMonitoringSender, monitori
     assert record.levelname == "WARNING"
     assert record.name == "MNTR"
     assert record.getMessage() == "Cannot stat TEST: metric not registered"
+
+
+def test_reset_metrics(monitoringsender: MyMonitoringSender):
+    # ANSWER and TEST registered on construction
+    assert "ANSWER" in monitoringsender._metrics
+    assert "TEST" in monitoringsender._metrics
+
+    # Reset metrics
+    monitoringsender.reset_metrics()
+
+    # ANSWER still registered as scheduled metric, TEST not since dynamic metric
+    assert "ANSWER" in monitoringsender._metrics
+    assert "TEST" not in monitoringsender._metrics
 
 
 def test_notifications(monitoringsender: MyMonitoringSender, monitoringlistener: MyMonitoringListener):
