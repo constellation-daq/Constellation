@@ -7,7 +7,6 @@ Module implementing the Constellation Data Transmission Protocol.
 
 from __future__ import annotations
 
-import os
 import queue
 import threading
 import time
@@ -23,6 +22,7 @@ from .chirp import get_uuid
 from .chirpmanager import DiscoveredService
 from .logging import ConstellationLogger
 from .message.cdtp2 import CDTP2BORMessage, CDTP2EORMessage, CDTP2Message, DataRecord
+from .util import yield_thread
 
 
 class RunCondition(IntFlag):
@@ -488,7 +488,7 @@ class DataReceiver:
                     frames = socket.recv_multipart()
                     msg = CDTP2Message.disassemble(frames)
                     self._handle_cdtp_message(msg)
-                os.sched_yield()  # force-release lock
+                yield_thread()  # force-release lock
         except Exception as e:
             self._pull_thread_exc = e
 

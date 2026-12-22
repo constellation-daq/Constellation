@@ -5,7 +5,6 @@ SPDX-License-Identifier: EUPL-1.2
 Module implementing receiver pools for ZeroMQ
 """
 
-import os
 import threading
 from collections.abc import Callable
 from uuid import UUID
@@ -13,6 +12,7 @@ from uuid import UUID
 import zmq
 
 from .chirp import get_uuid
+from .util import yield_thread
 
 
 class BasePool:
@@ -98,7 +98,7 @@ class BasePool:
                     sockets_ready = dict(self._poller.poll(timeout=50))
                 for socket in sockets_ready.keys():
                     self._receive_cb(socket.recv_multipart())
-                os.sched_yield()  # force-release lock
+                yield_thread()  # force-release lock
         except Exception as e:
             self._poll_thread_exc = e
             self._polling = False

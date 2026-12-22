@@ -5,12 +5,25 @@ SPDX-License-Identifier: EUPL-1.2
 This module provides the useful utilities.
 """
 
+import os
 import pprint
+import time
 from collections.abc import Iterator, MutableMapping
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
 T = TypeVar("T")
+
+
+def yield_thread() -> None:
+    """Yield the processor to other threads.
+
+    `os.sched_yield` is only available on Unix, on other platforms `time.sleep(0)` is used instead.
+    """
+    if hasattr(os, "sched_yield"):
+        os.sched_yield()
+    else:
+        time.sleep(0)
 
 
 @dataclass
