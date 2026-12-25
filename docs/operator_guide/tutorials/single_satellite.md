@@ -112,7 +112,7 @@ edda > constellation.initialize({})
 {"Sputnik.One": SatelliteResponse(msg="Transition initialize is being initiated")}
 ```
 
-Whether the satellites have actually changed its state can be checked by retrieving the current state via:
+Whether the satellites have actually changed their state can be checked by retrieving the current state via:
 
 ```python
 edda > constellation.get_state()
