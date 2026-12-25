@@ -1,7 +1,7 @@
 # Starting & Controlling a Satellite
 
 The following tutorial describes how to start a single [satellite](../concepts/satellite.md), how to discover it and change
-its state with a command line controller. For this purposes example satellites are used, a full list of satellites can be
+its state with a command line controller. For this purpose example satellites are used, a full list of satellites can be
 found under [Satellites](../../satellites/index.md).
 
 ```{hint}
@@ -14,7 +14,7 @@ is not installed, all appearances of `SatelliteSputnik` can be replaced with `Sa
 The `SatelliteSputnik` executable is used to start the example `Sputnik` satellite. It has two relevant command line
 arguments:
 
-- `--name, -n`: This is the name for satellite, which should be unique within the Constellation group (defaults to the host name of the PC).
+- `--name, -n`: This is the name for the satellite, which should be unique within the Constellation group (defaults to the host name of the PC).
 - `--group, -g`: This is the name of the Constellation group this satellite should be a part of.
 
 ```sh
@@ -23,7 +23,7 @@ SatelliteSputnik -n One -g edda
 
 ```{note}
 When a satellite is started this way, it runs in the foreground until it is terminated. This means that any other satellites
-or commands need to be a run in a new terminal. Several solutions to starting satellites on remote hosts can be found in the
+or commands need to be run in a new terminal. Several solutions to starting satellites on remote hosts can be found in the
 corresponding [How-To Guide](../howtos/remote_satellites.md).
 ```
 
@@ -112,7 +112,7 @@ edda > constellation.initialize({})
 {"Sputnik.One": SatelliteResponse(msg="Transition initialize is being initiated")}
 ```
 
-Whether the satellites has actually changed its state can be checked by retrieving the current state via:
+Whether the satellites have actually changed its state can be checked by retrieving the current state via:
 
 ```python
 edda > constellation.get_state()
@@ -125,7 +125,7 @@ edda > constellation.get_state()
 }
 ```
 
-Here, the response of the satellite contain a message (`msg`) with the human-readable state name, a payload with the state
+Here, the response of the satellite contains a message (`msg`) with the human-readable state name, a payload with the state
 code and metadata with key-value pairs such as the time when the state changed last (`last_changed`).
 
 Similarly, all satellite transitions can be called. A full list of available commands, along with a description of the finite
