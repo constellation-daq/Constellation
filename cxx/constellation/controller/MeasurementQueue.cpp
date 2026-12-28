@@ -24,10 +24,12 @@
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <variant>
 
 #include "constellation/controller/Controller.hpp"
 #include "constellation/controller/exceptions.hpp"
 #include "constellation/controller/MeasurementCondition.hpp"
+#include "constellation/core/config/Configuration.hpp"
 #include "constellation/core/config/value_types.hpp"
 #include "constellation/core/log/log.hpp"
 #include "constellation/core/message/CSCP1Message.hpp"
@@ -71,6 +73,14 @@ void MeasurementQueue::append(Measurement measurement, std::shared_ptr<Measureme
     // Check that satellite names are valid canonical names:
     if(!std::ranges::all_of(measurement, [](const auto& elem) { return CSCP::is_valid_canonical_name(elem.first); })) {
         throw QueueError("Measurement contains invalid canonical name");
+    }
+
+    // Normalize keys as satellites do and reject duplicate normalized keys before queueing.
+    for(auto& [sat, cfg] : measurement) {
+        if(auto* values = std::get_if<Dictionary>(&cfg)) {
+            const Configuration normalized {std::move(*values)};
+            *values = normalized.asDictionary();
+        }
     }
 
     // Check if all mentioned satellites are present and implement reconfiguration:
