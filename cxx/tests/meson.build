@@ -240,3 +240,11 @@ test('Listener StatListener test', test_listener_stat,
   args: ['--durations', 'yes', '--verbosity', 'high'],
   is_parallel: false,
 )
+
+test_controller_condition = executable('test_controller_condition',
+  sources: 'test_controller_condition.cpp',
+  dependencies: [core_dep, controller_dep, satellite_dep, catch2_dep],
+)
+test('Controller condition test', test_controller_condition,
+  is_parallel: false,
+)

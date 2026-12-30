@@ -68,15 +68,17 @@ void MetricCondition::await(std::atomic_bool& running, Controller& controller, L
                        << target_.to_string();
 
     std::atomic<bool> condition_satisfied {false};
+    // Satellite names are case-insensitive, telemetry topics are always upper-case
+    const auto remote_lc = transform(remote_, ::tolower);
+    const auto metric_uc = transform(metric_, ::toupper);
     // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved)
     auto stat_listener = StatListener("MNTR", [&](CMDP1StatMessage&& msg) {
-        // FIXME case-insensitive
-        if(msg.getHeader().getSender() != remote_) {
+        if(transform(msg.getHeader().getSender(), ::tolower) != remote_lc) {
             return;
         }
 
         const auto& metric_value = msg.getMetric();
-        if(metric_value.getMetric()->name() != metric_) {
+        if(metric_value.getMetric()->name() != metric_uc) {
             return;
         }
 
@@ -91,7 +93,7 @@ void MetricCondition::await(std::atomic_bool& running, Controller& controller, L
     stat_listener.startPool();
 
     // Subscribe to topic:
-    stat_listener.subscribeMetric(remote_, metric_);
+    stat_listener.subscribeMetric(remote_, metric_uc);
 
     // Timeout for metric to have been registered:
     auto metric_timer = TimeoutTimer(metric_reception_timeout_);
@@ -106,8 +108,11 @@ void MetricCondition::await(std::atomic_bool& running, Controller& controller, L
         }
 
         if(!metric_seen) {
-            const auto topics = stat_listener.getAvailableTopics(remote_);
-            metric_seen = topics.contains(metric_);
+            for(const auto& sender : stat_listener.getAvailableSenders()) {
+                if(transform(sender, ::tolower) == remote_lc) {
+                    metric_seen |= stat_listener.getAvailableTopics(sender).contains(metric_uc);
+                }
+            }
 
             // After timeout, break if the metric has not been registered:
             if(metric_timer.timeoutReached() && !metric_seen) {
@@ -122,7 +127,7 @@ void MetricCondition::await(std::atomic_bool& running, Controller& controller, L
         std::this_thread::sleep_for(100ms);
     }
 
-    stat_listener.unsubscribeMetric(remote_, metric_);
+    stat_listener.unsubscribeMetric(remote_, metric_uc);
     stat_listener.stopPool();
 }
 
