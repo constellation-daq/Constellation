@@ -370,7 +370,7 @@ TEST_CASE("Valid TOML file", "[controller]") {
     REQUIRE(global_config.at("time").get<std::chrono::system_clock::time_point>() == localtime_to_system(12, 34, 56));
     REQUIRE(global_config.at("array_time").get<std::vector<std::chrono::system_clock::time_point>>() ==
             std::vector<std::chrono::system_clock::time_point>(
-                {localtime_to_system(11, 11, 0), localtime_to_system(13, 14, 15)}));
+                {localtime_to_system(11, 11, 0), localtime_to_system(13, 14, 15) + std::chrono::milliseconds(160)}));
     REQUIRE(global_config.at("date").get<std::chrono::system_clock::time_point>() == localdate_to_system(2025, 9, 30));
     REQUIRE(global_config.at("array_date").get<std::vector<std::chrono::system_clock::time_point>>() ==
             std::vector<std::chrono::system_clock::time_point>(
@@ -690,6 +690,53 @@ TEST_CASE("Self-dependency", "[controller]") {
     REQUIRE_THROWS_MATCHES(config.validate(),
                            ConfigValidationError,
                            Message("Error validating configuration: Cyclic dependency for transition starting"));
+}
+
+TEST_CASE("TOML fractional seconds", "[controller][config]") {
+    using namespace std::chrono_literals;
+    const ControllerConfiguration config {R"(
+        [_default]
+        time = 12:34:56.1234567
+        local = 2025-01-15T12:34:56.1234567
+        offset = 2025-01-15T12:34:56.1234567Z
+        west = 2025-01-15T07:04:56.1234567-05:30
+        end = 2025-01-15T12:34:56.9999999999Z
+        times = [12:34:56.1234567, 12:34:56.5]
+        datetimes = [2025-01-15T12:34:56.1234567Z, 2025-01-15T12:34:56.5Z]
+    )",
+                                          ControllerConfiguration::FileType::TOML};
+    const auto& values = config.getGlobalConfiguration();
+    const auto fraction = std::chrono::duration_cast<std::chrono::system_clock::duration>(123456700ns);
+    const auto local_time = localtime_to_system(12, 34, 56);
+    const auto local_datetime = datetime_to_system(2025, 1, 15, 12, 34, 56, "");
+    const auto utc_datetime = datetime_to_system(2025, 1, 15, 12, 34, 56, "Z");
+
+    SECTION("Local time and date-time") {
+        REQUIRE(values.at("time").get<std::chrono::system_clock::time_point>() == local_time + fraction);
+        REQUIRE(values.at("local").get<std::chrono::system_clock::time_point>() == local_datetime + fraction);
+    }
+    SECTION("Offset date-time") {
+        REQUIRE(values.at("offset").get<std::chrono::system_clock::time_point>() == utc_datetime + fraction);
+        REQUIRE(values.at("west").get<std::chrono::system_clock::time_point>() == utc_datetime + fraction);
+        REQUIRE(values.at("end").get<std::chrono::system_clock::time_point>() ==
+                utc_datetime + std::chrono::duration_cast<std::chrono::system_clock::duration>(999999999ns));
+    }
+    SECTION("Arrays") {
+        const auto times = values.at("times").get<std::vector<std::chrono::system_clock::time_point>>();
+        const auto datetimes = values.at("datetimes").get<std::vector<std::chrono::system_clock::time_point>>();
+        REQUIRE(times == std::vector<std::chrono::system_clock::time_point>({local_time + fraction, local_time + 500ms}));
+        REQUIRE(datetimes ==
+                std::vector<std::chrono::system_clock::time_point>({utc_datetime + fraction, utc_datetime + 500ms}));
+    }
+    SECTION("Writing preserves fractional seconds") {
+        Dictionary dictionary {};
+        dictionary["value"] = utc_datetime + fraction;
+        ControllerConfiguration original {};
+        original.setGlobalConfiguration(std::move(dictionary));
+        const ControllerConfiguration roundtrip {original.getAsTOML(), ControllerConfiguration::FileType::TOML};
+        REQUIRE(roundtrip.getGlobalConfiguration().at("value").get<std::chrono::system_clock::time_point>() ==
+                utc_datetime + fraction);
+    }
 }
 
 // NOLINTEND(cert-err58-cpp,misc-use-anonymous-namespace)
