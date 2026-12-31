@@ -122,7 +122,6 @@ void BaseSatellite::start() {
 
     // Start receiving CSCP commands
     cscp_thread_ = std::jthread(std::bind_front(&BaseSatellite::cscp_loop, this));
-    set_thread_name(cscp_thread_, "CSCP");
 }
 
 std::string BaseSatellite::getCanonicalName() const {
@@ -423,6 +422,7 @@ BaseSatellite::handle_user_command(std::string_view command, const PayloadBuffer
 }
 
 void BaseSatellite::cscp_loop(const std::stop_token& stop_token) {
+    set_current_thread_name("CSCP");
     while(!stop_token.stop_requested()) {
         try {
             // Receive next command

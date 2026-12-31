@@ -8,7 +8,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -23,12 +25,25 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <msgpack.hpp>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <bit>
+#include <memory>
+
+#include <windows.h>
+#elif defined(__linux__) || (defined(__APPLE__) && defined(__MACH__))
+#include <pthread.h>
+#endif
+
 #include "constellation/core/utils/casts.hpp"
 #include "constellation/core/utils/enum.hpp"
 #include "constellation/core/utils/env.hpp"
 #include "constellation/core/utils/exceptions.hpp"
 #include "constellation/core/utils/msgpack.hpp"
 #include "constellation/core/utils/std_future.hpp"
+#include "constellation/core/utils/thread.hpp"
 #include "constellation/core/utils/timers.hpp"
 #include "constellation/core/utils/type.hpp"
 
@@ -175,5 +190,107 @@ TEST_CASE("Env resolution satellite", "[core]") {
         resolve_satellite_env("${MISSING}"), RuntimeError, Message("Environment variable `MISSING` not defined"));
     REQUIRE_THAT(resolve_satellite_env("${MISSING:-default}"), Equals("default"));
 }
+
+#if defined(_WIN32) || defined(__linux__) || (defined(__APPLE__) && defined(__MACH__))
+namespace {
+#ifdef _WIN32
+    using GetDescription = HRESULT(WINAPI*)(HANDLE, PWSTR*);
+
+    GetDescription get_description_function() {
+        auto module = GetModuleHandleW(L"Kernel32.dll");
+        auto address = module != nullptr ? GetProcAddress(module, "GetThreadDescription") : nullptr;
+        if(address == nullptr) {
+            module = GetModuleHandleW(L"KernelBase.dll");
+            address = module != nullptr ? GetProcAddress(module, "GetThreadDescription") : nullptr;
+        }
+        return address != nullptr ? std::bit_cast<GetDescription>(address) : nullptr;
+    }
+#endif
+
+    std::optional<std::string> current_thread_name() {
+#ifdef _WIN32
+        const auto get_description = get_description_function();
+        if(get_description == nullptr) {
+            return std::nullopt;
+        }
+        PWSTR raw = nullptr;
+        if(FAILED(get_description(GetCurrentThread(), &raw))) {
+            return std::nullopt;
+        }
+        const auto free_description = [](wchar_t* value) { LocalFree(value); };
+        const std::unique_ptr<wchar_t, decltype(free_description)> description {raw, free_description};
+        if(!description) {
+            return std::string {};
+        }
+        const auto size = WideCharToMultiByte(CP_UTF8, 0, description.get(), -1, nullptr, 0, nullptr, nullptr);
+        if(size <= 0) {
+            return std::nullopt;
+        }
+        std::string result(static_cast<std::size_t>(size), '\0');
+        if(WideCharToMultiByte(CP_UTF8, 0, description.get(), -1, result.data(), size, nullptr, nullptr) != size) {
+            return std::nullopt;
+        }
+        result.pop_back();
+        return result;
+#else
+        std::array<char, 64> buffer {};
+        if(pthread_getname_np(pthread_self(), buffer.data(), buffer.size()) != 0) {
+            return std::nullopt;
+        }
+        return std::string(buffer.data());
+#endif
+    }
+} // namespace
+
+TEST_CASE("Current thread naming", "[core][thread]") {
+#ifdef _WIN32
+    if(get_description_function() == nullptr) {
+        SKIP("Thread descriptions are unavailable on this Windows version");
+    }
+#endif
+    const auto parent_name = current_thread_name();
+    REQUIRE(parent_name.has_value());
+    const auto collect_names = [] {
+        std::array<std::optional<std::string>, 5> result {};
+        set_current_thread_name("worker");
+        result[0] = current_thread_name();
+        set_current_thread_name(std::string(80, 'x'));
+        result[1] = current_thread_name();
+        set_current_thread_name("aaaaaaaaaaaaaa\xc3\xa9");
+        result[2] = current_thread_name();
+        set_current_thread_name("");
+        result[3] = current_thread_name();
+        set_current_thread_name(std::string_view("abc\0def", 7));
+        result[4] = current_thread_name();
+#ifdef _WIN32
+        set_current_thread_name("\xff");
+        if(current_thread_name() != result[4]) {
+            result[4] = std::nullopt;
+        }
+#endif
+        return result;
+    };
+    const auto names = std::async(std::launch::async, collect_names).get();
+
+    REQUIRE(names[0] == "worker");
+#ifdef __linux__
+    REQUIRE(names[1] == std::string(15, 'x'));
+    REQUIRE(names[2] == std::string(14, 'a'));
+#elif defined(__APPLE__) && defined(__MACH__)
+    REQUIRE(names[1] == std::string(63, 'x'));
+    REQUIRE(names[2] == "aaaaaaaaaaaaaa\xc3\xa9");
+#else
+    REQUIRE(names[1] == std::string(80, 'x'));
+    REQUIRE(names[2] == "aaaaaaaaaaaaaa\xc3\xa9");
+#endif
+    REQUIRE(names[3] == "");
+    REQUIRE(names[4] == "abc");
+    REQUIRE(current_thread_name() == parent_name);
+}
+#else
+TEST_CASE("Current thread naming", "[core][thread]") {
+    SKIP("Thread naming is unavailable on this platform");
+}
+#endif
 
 // NOLINTEND(cert-err58-cpp,misc-use-anonymous-namespace)
