@@ -28,6 +28,13 @@
 
 namespace constellation::controller {
 
+    namespace detail {
+        inline std::chrono::system_clock::duration toml_subseconds(const toml::time& time) {
+            return std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                std::chrono::nanoseconds {time.nanosecond});
+        }
+    } // namespace detail
+
     template <typename T, typename F> config::Array convert_toml_array(const toml::array& array, F op) {
         std::vector<T> out {};
         out.reserve(array.size());
@@ -60,7 +67,8 @@ namespace constellation::controller {
         }
 
         if constexpr(toml::is_time<T>) {
-            return {utils::localtime_to_system(value.get().hour, value.get().minute, value.get().second)};
+            const auto time = value.get();
+            return {utils::localtime_to_system(time.hour, time.minute, time.second) + detail::toml_subseconds(time)};
         }
 
         if constexpr(toml::is_date<T>) {
@@ -79,7 +87,8 @@ namespace constellation::controller {
                                              toml_datetime.time.hour,
                                              toml_datetime.time.minute,
                                              toml_datetime.time.second,
-                                             offset.str());
+                                             offset.str()) +
+                   detail::toml_subseconds(toml_datetime.time);
         }
 
         if constexpr(toml::is_array<T>) {
@@ -114,7 +123,7 @@ namespace constellation::controller {
             if(value.front().is_time()) {
                 return {convert_toml_array<std::chrono::system_clock::time_point>(value, [](const auto& element) {
                     const auto time = element.as_time()->get();
-                    return utils::localtime_to_system(time.hour, time.minute, time.second);
+                    return utils::localtime_to_system(time.hour, time.minute, time.second) + detail::toml_subseconds(time);
                 })};
             }
             if(value.front().is_date()) {
@@ -136,7 +145,8 @@ namespace constellation::controller {
                                                      toml_datetime.time.hour,
                                                      toml_datetime.time.minute,
                                                      toml_datetime.time.second,
-                                                     offset.str());
+                                                     offset.str()) +
+                           detail::toml_subseconds(toml_datetime.time);
                 })};
             }
         }

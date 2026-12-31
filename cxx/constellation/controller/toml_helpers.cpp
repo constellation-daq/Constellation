@@ -13,6 +13,7 @@
 #include <cctype>
 #include <chrono>
 #include <concepts>
+#include <cstdint>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -35,10 +36,12 @@ using namespace constellation::controller;
 using namespace constellation::utils;
 
 toml::date_time constellation::controller::to_toml_time(const std::chrono::system_clock::time_point& system_time) {
-    const auto [date, time] = system_to_localdatetime(system_time);
+    const auto whole_seconds = std::chrono::floor<std::chrono::seconds>(system_time);
+    const auto [date, time] = system_to_localdatetime(whole_seconds);
+    const auto nanoseconds = std::chrono::duration_cast<std::chrono::nanoseconds>(system_time - whole_seconds).count();
 
     return {{static_cast<int>(date.year()), static_cast<unsigned int>(date.month()), static_cast<unsigned int>(date.day())},
-            {time.hours().count(), time.minutes().count(), time.seconds().count()}};
+            {time.hours().count(), time.minutes().count(), time.seconds().count(), static_cast<std::uint32_t>(nanoseconds)}};
 }
 
 // NOLINTBEGIN(misc-no-recursion)
