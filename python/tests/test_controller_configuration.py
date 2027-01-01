@@ -349,3 +349,18 @@ def test_ctrl_config_str():
     }
     assert config._as_single_dict() == single_dict
     assert str(config) == pprint.pformat(single_dict, sort_dicts=False)
+
+
+def test_ctrl_config_satellite_override_keeps_type_defaults():
+    config = ControllerConfiguration.from_string(
+        """
+[sputnik._default.limits]
+max = 10
+
+[sputnik.one.limits]
+max = 99
+""",
+        FileType.TOML,
+    )
+    assert config.get_satellite_configuration("sputnik.one").get_section("limits").get("max") == 99
+    assert config.get_satellite_configuration("sputnik.two").get_section("limits").get("max") == 10

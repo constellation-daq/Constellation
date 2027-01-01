@@ -129,13 +129,13 @@ class ControllerConfiguration:
         satellite_type_lc = satellite_type.lower()
 
         # Copy global config
-        config = Configuration(copy.deepcopy(self._global_config._dictionary))
+        config = copy.deepcopy(self._global_config._dictionary)
 
         # Add parameters from type level
         if satellite_type_lc in self._type_configs:
-            _override_dict(config._dictionary, self._type_configs[satellite_type_lc]._dictionary)
+            _override_dict(config, copy.deepcopy(self._type_configs[satellite_type_lc]._dictionary))
 
-        return config
+        return Configuration(config)
 
     def has_satellite_configuration(self, canonical_name: str) -> bool:
         """Check if an explicit configuration exists for a given satellite"""
@@ -156,10 +156,11 @@ class ControllerConfiguration:
         config = self.get_type_configuration(satellite_type_lc)
 
         # Add parameters from satellite level
+        merged = config._dictionary
         if canonical_name_lc in self._satellite_configs:
-            _override_dict(config._dictionary, self._satellite_configs[canonical_name_lc]._dictionary)
+            _override_dict(merged, copy.deepcopy(self._satellite_configs[canonical_name_lc]._dictionary))
 
-        return config
+        return Configuration(merged)
 
     def _parse_dict(self, config_dict: dict[Any, Any]) -> None:
         has_global_default_config = False
