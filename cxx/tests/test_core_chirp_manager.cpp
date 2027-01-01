@@ -12,6 +12,7 @@
 #include <chrono> // IWYU pragma: keep
 #include <cstddef>
 #include <future>
+#include <memory>
 #include <thread>
 #include <utility>
 
@@ -29,6 +30,83 @@ using namespace constellation::chirp;
 using namespace constellation::message;
 using namespace constellation::protocol::CHIRP;
 using namespace std::chrono_literals;
+
+namespace {
+    struct ReentrantCallbackContext {
+        Manager* manager {};
+        std::promise<void> finished;
+        bool registered {};
+        bool unregistered {};
+    };
+
+    void followup_callback(
+        // NOLINTNEXTLINE(performance-unnecessary-value-param): callback typedef requires value parameters.
+        DiscoveredService service,
+        ServiceStatus status,
+        std::any user_data) {
+        static_cast<void>(service.identifier);
+        static_cast<void>(status);
+        user_data.reset();
+    }
+
+    void reentrant_callback(
+        // NOLINTNEXTLINE(performance-unnecessary-value-param): callback typedef requires value parameters.
+        DiscoveredService service,
+        ServiceStatus status,
+        std::any user_data) {
+        static_cast<void>(service.identifier);
+        static_cast<void>(status);
+        const auto context = std::any_cast<std::shared_ptr<ReentrantCallbackContext>>(std::move(user_data));
+        context->registered = context->manager->registerDiscoverCallback(&followup_callback, DATA, context);
+        context->unregistered = context->manager->unregisterDiscoverCallback(&reentrant_callback, CONTROL);
+        context->finished.set_value();
+    }
+
+    struct BlockingCallbackContext {
+        std::promise<void> started;
+        std::shared_future<void> release;
+    };
+
+    void blocking_callback(
+        // NOLINTNEXTLINE(performance-unnecessary-value-param): callback typedef requires value parameters.
+        DiscoveredService service,
+        ServiceStatus status,
+        std::any user_data) {
+        static_cast<void>(service.identifier);
+        static_cast<void>(status);
+        const auto context = std::any_cast<std::shared_ptr<BlockingCallbackContext>>(std::move(user_data));
+        context->started.set_value();
+        context->release.wait();
+    }
+
+    struct SerializedCallbackContext {
+        std::atomic_size_t discovered_count;
+        std::atomic_size_t dead_count;
+        std::promise<void> both_discovered;
+        std::promise<void> first_dead_started;
+        std::promise<void> second_dead_started;
+        std::shared_future<void> release_first_dead;
+    };
+
+    void serialized_callback(
+        // NOLINTNEXTLINE(performance-unnecessary-value-param): callback typedef requires value parameters.
+        DiscoveredService service,
+        ServiceStatus status,
+        std::any user_data) {
+        static_cast<void>(service.identifier);
+        const auto context = std::any_cast<std::shared_ptr<SerializedCallbackContext>>(std::move(user_data));
+        if(status == ServiceStatus::DISCOVERED && context->discovered_count.fetch_add(1) == 1) {
+            context->both_discovered.set_value();
+        } else if(status == ServiceStatus::DEAD) {
+            if(context->dead_count.fetch_add(1) == 0) {
+                context->first_dead_started.set_value();
+                context->release_first_dead.wait();
+            } else {
+                context->second_dead_started.set_value();
+            }
+        }
+    }
+} // namespace
 
 // NOLINTBEGIN(cert-err58-cpp,misc-use-anonymous-namespace)
 
@@ -310,6 +388,149 @@ TEST_CASE("Execute callbacks in CHIRP manager", "[chirp][chirp::manager]") {
     std::this_thread::sleep_for(100ms);
     // Test that callback was not executed
     REQUIRE_FALSE(cb_test_data.executed);
+}
+
+TEST_CASE("CHIRP callbacks can update the callback registry", "[chirp][chirp::manager]") {
+    Manager provider {"callback-reentrant", "provider", get_loopback_if()};
+    Manager manager {"callback-reentrant", "consumer", get_loopback_if()};
+    const auto context = std::make_shared<ReentrantCallbackContext>();
+    context->manager = &manager;
+    auto finished = context->finished.get_future();
+
+    REQUIRE(manager.registerDiscoverCallback(&reentrant_callback, CONTROL, context));
+    manager.start();
+    REQUIRE(provider.registerService(CONTROL, 50110));
+    REQUIRE(finished.wait_for(3s) == std::future_status::ready);
+    finished.get();
+
+    REQUIRE(context->registered);
+    REQUIRE(context->unregistered);
+    REQUIRE(manager.unregisterDiscoverCallback(&followup_callback, DATA));
+
+    const auto reregistered_context = std::make_shared<ReentrantCallbackContext>();
+    reregistered_context->manager = &manager;
+    REQUIRE(manager.registerDiscoverCallback(&reentrant_callback, CONTROL, reregistered_context));
+    REQUIRE(manager.unregisterDiscoverCallback(&reentrant_callback, CONTROL));
+    REQUIRE(provider.unregisterService(CONTROL, 50110));
+}
+
+TEST_CASE("CHIRP callback unregistration waits for active callbacks", "[chirp][chirp::manager]") {
+    Manager provider {"callback-unregister", "provider", get_loopback_if()};
+    Manager manager {"callback-unregister", "consumer", get_loopback_if()};
+    std::promise<void> release_callback;
+    const auto context = std::make_shared<BlockingCallbackContext>();
+    context->release = release_callback.get_future().share();
+    const auto started = context->started.get_future();
+
+    REQUIRE(manager.registerDiscoverCallback(&blocking_callback, CONTROL, context));
+    manager.start();
+    REQUIRE(provider.registerService(CONTROL, 50111));
+    REQUIRE(started.wait_for(3s) == std::future_status::ready);
+
+    std::promise<void> unregister_started_promise;
+    const auto unregister_started = unregister_started_promise.get_future();
+    auto unregistered = std::async(std::launch::async, [&manager, &unregister_started_promise]() {
+        unregister_started_promise.set_value();
+        return manager.unregisterDiscoverCallback(&blocking_callback, CONTROL);
+    });
+    const auto unregister_started_in_time = unregister_started.wait_for(3s) == std::future_status::ready;
+    const auto waited_for_active_callback = unregistered.wait_for(50ms) == std::future_status::timeout;
+    release_callback.set_value();
+    const auto unregister_completed = unregistered.wait_for(3s) == std::future_status::ready;
+    if(unregister_completed) {
+        REQUIRE(unregistered.get());
+    }
+    REQUIRE(unregister_started_in_time);
+    REQUIRE(waited_for_active_callback);
+    REQUIRE(unregister_completed);
+    REQUIRE(provider.unregisterService(CONTROL, 50111));
+}
+
+TEST_CASE("Unregister all CHIRP callbacks waits for active callbacks", "[chirp][chirp::manager]") {
+    Manager provider {"callback-unregister-all", "provider", get_loopback_if()};
+    Manager manager {"callback-unregister-all", "consumer", get_loopback_if()};
+    std::promise<void> release_callback;
+    const auto context = std::make_shared<BlockingCallbackContext>();
+    context->release = release_callback.get_future().share();
+    const auto callback_started = context->started.get_future();
+
+    REQUIRE(manager.registerDiscoverCallback(&blocking_callback, DATA, context));
+    manager.start();
+    REQUIRE(provider.registerService(DATA, 50114));
+    REQUIRE(callback_started.wait_for(3s) == std::future_status::ready);
+
+    std::promise<void> unregister_started_promise;
+    const auto unregister_started = unregister_started_promise.get_future();
+    auto unregistered = std::async(std::launch::async, [&manager, &unregister_started_promise]() {
+        unregister_started_promise.set_value();
+        manager.unregisterDiscoverCallbacks();
+    });
+    const auto unregister_started_in_time = unregister_started.wait_for(3s) == std::future_status::ready;
+    const auto waited_for_active_callback = unregistered.wait_for(50ms) == std::future_status::timeout;
+    release_callback.set_value();
+    const auto unregister_completed = unregistered.wait_for(3s) == std::future_status::ready;
+    if(unregister_completed) {
+        unregistered.get();
+    }
+
+    REQUIRE(unregister_started_in_time);
+    REQUIRE(waited_for_active_callback);
+    REQUIRE(unregister_completed);
+    REQUIRE(provider.unregisterService(DATA, 50114));
+}
+
+TEST_CASE("Concurrent CHIRP dispatches remain serialized", "[chirp][chirp::manager]") {
+    Manager provider1 {"callback-serialized", "provider1", get_loopback_if()};
+    Manager provider2 {"callback-serialized", "provider2", get_loopback_if()};
+    Manager manager {"callback-serialized", "consumer", get_loopback_if()};
+    std::promise<void> release_first_dead;
+    const auto context = std::make_shared<SerializedCallbackContext>();
+    context->release_first_dead = release_first_dead.get_future().share();
+    const auto both_discovered = context->both_discovered.get_future();
+    const auto first_dead_started = context->first_dead_started.get_future();
+    const auto second_dead_started = context->second_dead_started.get_future();
+
+    REQUIRE(manager.registerDiscoverCallback(&serialized_callback, CONTROL, context));
+    manager.start();
+    REQUIRE(provider1.registerService(CONTROL, 50112));
+    REQUIRE(provider2.registerService(CONTROL, 50113));
+    REQUIRE(both_discovered.wait_for(3s) == std::future_status::ready);
+
+    const auto services = manager.getDiscoveredServices(CONTROL);
+    REQUIRE(services.size() == 2);
+    auto first_forget = std::async(
+        std::launch::async, [&manager, host = services[0].host_id]() { manager.forgetDiscoveredService(CONTROL, host); });
+    const auto first_entered = first_dead_started.wait_for(3s) == std::future_status::ready;
+
+    std::promise<void> second_forget_started_promise;
+    const auto second_forget_started = second_forget_started_promise.get_future();
+    auto second_forget =
+        std::async(std::launch::async, [&manager, host = services[1].host_id, &second_forget_started_promise]() {
+            second_forget_started_promise.set_value();
+            manager.forgetDiscoveredService(CONTROL, host);
+        });
+    const auto second_started = second_forget_started.wait_for(3s) == std::future_status::ready;
+    const auto callbacks_serialized = second_dead_started.wait_for(50ms) == std::future_status::timeout;
+    release_first_dead.set_value();
+
+    const auto first_finished = first_forget.wait_for(3s) == std::future_status::ready;
+    const auto second_callback_started = second_dead_started.wait_for(3s) == std::future_status::ready;
+    const auto second_finished = second_forget.wait_for(3s) == std::future_status::ready;
+    if(first_finished) {
+        first_forget.get();
+    }
+    if(second_finished) {
+        second_forget.get();
+    }
+
+    REQUIRE(first_entered);
+    REQUIRE(second_started);
+    REQUIRE(callbacks_serialized);
+    REQUIRE(second_callback_started);
+    REQUIRE(first_finished);
+    REQUIRE(second_finished);
+    REQUIRE(provider1.unregisterService(CONTROL, 50112));
+    REQUIRE(provider2.unregisterService(CONTROL, 50113));
 }
 
 TEST_CASE("Send CHIRP requests in CHIRP manager", "[chirp][chirp::manager]") {
