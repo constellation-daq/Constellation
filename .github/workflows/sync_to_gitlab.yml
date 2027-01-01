@@ -7,12 +7,15 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
 
+permissions:
+  contents: read
+
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     env:
       GITLAB_REPOSITORY: "gitlab.desy.de/constellation/constellation"
-      GITLAB_PROJECT_TOKEN: ${{ secrets.GITLAB_PROJECT_TOKEN }}
       REMOTE_TARGET_BRANCH: "main"
       REMOTE_BRANCH_PREFIX: "github"
 
@@ -24,23 +27,37 @@ jobs:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           fetch-depth: 0
           allow-unsafe-pr-checkout: true
+          persist-credentials: false
 
-      - name: Add GitLab as remote
-        run: |
-          git remote add gitlab https://github:$GITLAB_PROJECT_TOKEN@$GITLAB_REPOSITORY.git
-          git fetch gitlab $REMOTE_TARGET_BRANCH
+      # pull_request_target runs this workflow from the base branch. Check out
+      # the helper from that same trusted base commit, never from the PR head.
+      - name: Checkout trusted GitLab sync helper
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: constellation-sync-helper-${{ github.run_id }}
+          sparse-checkout: .github/scripts/gitlab_sync.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
-      - name: Push branch to GitLab
+      - name: Configure GitLab remote
         env:
+          GITLAB_PROJECT_TOKEN: ${{ secrets.GITLAB_PROJECT_TOKEN }}
+        run: bash "${GITHUB_WORKSPACE}/constellation-sync-helper-${GITHUB_RUN_ID}/.github/scripts/gitlab_sync.sh" configure
+
+      - name: Fetch GitLab target branch with bounded retry
+        env:
+          GITLAB_PROJECT_TOKEN: ${{ secrets.GITLAB_PROJECT_TOKEN }}
+        run: bash "${GITHUB_WORKSPACE}/constellation-sync-helper-${GITHUB_RUN_ID}/.github/scripts/gitlab_sync.sh" fetch
+
+      - name: Push PR branch to GitLab
+        env:
+          GITLAB_PROJECT_TOKEN: ${{ secrets.GITLAB_PROJECT_TOKEN }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_LINK: ${{ github.event.pull_request.html_url }}
           PR_DESCRIPTION: ${{ github.event.pull_request.body }}
-        run: |
-          PR_DESCRIPTION="${PR_DESCRIPTION//$'\n'/\\n}" # escape newlines
-          git push gitlab --force "$PR_BRANCH:$REMOTE_BRANCH_PREFIX-$PR_AUTHOR-$PR_BRANCH" \
-            -o merge_request.create -o merge_request.target=$REMOTE_TARGET_BRANCH \
-            -o merge_request.title="$PR_TITLE" -o merge_request.label=github \
-            -o merge_request.description="[GitHub PR #$PR_NUMBER]($PR_LINK)\n\n$PR_DESCRIPTION"
+        run: bash "${GITHUB_WORKSPACE}/constellation-sync-helper-${GITHUB_RUN_ID}/.github/scripts/gitlab_sync.sh" push
