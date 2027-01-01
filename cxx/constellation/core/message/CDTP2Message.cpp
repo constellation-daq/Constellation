@@ -9,9 +9,11 @@
 
 #include "CDTP2Message.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -87,8 +89,43 @@ std::size_t CDTP2Message::countPayloadBytes() const {
     });
 }
 
+namespace {
+    // Size the common data-message case without serializing it twice. Tags can
+    // exceed the allowance, in which case sbuffer grows as usual.
+    std::size_t suggested_buffer_size(const CDTP2Message& message) {
+        constexpr std::size_t header_allowance = 64;
+        constexpr std::size_t record_allowance = 24;
+        constexpr std::size_t max_binary_header = 5;
+        constexpr auto max_size = std::numeric_limits<std::size_t>::max();
+        std::size_t size = header_allowance;
+        const auto add_size = [&size](std::size_t amount) {
+            if(amount > max_size - size) {
+                return false;
+            }
+            size += amount;
+            return true;
+        };
+
+        if(!add_size(message.getSender().size())) {
+            return MSGPACK_SBUFFER_INIT_SIZE;
+        }
+        for(const auto& record : message.getDataRecords()) {
+            if(!add_size(record_allowance) || record.countBlocks() > (max_size - size) / max_binary_header) {
+                return MSGPACK_SBUFFER_INIT_SIZE;
+            }
+            size += record.countBlocks() * max_binary_header;
+            for(const auto& block : record.getBlocks()) {
+                if(!add_size(block.span().size())) {
+                    return MSGPACK_SBUFFER_INIT_SIZE;
+                }
+            }
+        }
+        return std::max<std::size_t>(MSGPACK_SBUFFER_INIT_SIZE, size);
+    }
+} // namespace
+
 zmq::multipart_t CDTP2Message::assemble() const {
-    msgpack::sbuffer sbuf {};
+    msgpack::sbuffer sbuf {type_ == Type::DATA ? suggested_buffer_size(*this) : MSGPACK_SBUFFER_INIT_SIZE};
     msgpack::packer<msgpack::sbuffer> msgpack_packer {sbuf};
 
     // Pack header

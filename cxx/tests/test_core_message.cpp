@@ -5,7 +5,9 @@
  */
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -313,6 +315,39 @@ TEST_CASE("CDTP2 DATA Packing / Unpacking", "[core][core::message]") {
     REQUIRE(data_record_2_decoded.countBlocks() == 2);
     REQUIRE_THAT(data_record_2_decoded.getBlocks().at(0).span(), RangeEquals(PayloadBuffer(std::vector(vec_2)).span()));
     REQUIRE_THAT(data_record_2_decoded.getBlocks().at(1).span(), RangeEquals(PayloadBuffer(std::vector(vec_3)).span()));
+}
+
+TEST_CASE("CDTP2 DATA assembly preserves the wire format", "[core][core::message]") {
+    // Compare with the original default-sized buffer path, including metadata
+    // larger than the size allowance used by the assembly optimization.
+    const auto check_wire = [](const CDTP2Message& message) {
+        msgpack::sbuffer reference {};
+        msgpack::packer<msgpack::sbuffer> packer {reference};
+        packer.pack(get_protocol_identifier(CDTP2));
+        packer.pack(std::string(message.getSender()));
+        packer.pack(std::to_underlying(message.getType()));
+        packer.pack_array(message.getDataRecords().size());
+        for(const auto& record : message.getDataRecords()) {
+            packer.pack(record);
+        }
+
+        auto frames = message.assemble();
+        REQUIRE(frames.size() == 1);
+        REQUIRE(frames.begin()->size() == reference.size());
+        REQUIRE(std::memcmp(frames.begin()->data(), reference.data(), reference.size()) == 0);
+    };
+
+    CDTP2Message empty {"sender", CDTP2Message::Type::DATA};
+    check_wire(empty);
+
+    CDTP2Message message {std::string(300, 's'), CDTP2Message::Type::DATA, 2};
+    CDTP2Message::DataRecord record {42, {{"description", std::string(24000, 't')}}, 6};
+    for(const auto size : {0U, 1U, 255U, 256U, 65535U, 65536U}) {
+        record.addBlock(std::vector<std::byte>(size, std::byte {0x5a}));
+    }
+    message.addDataRecord(std::move(record));
+    message.addDataRecord({43, {}, 0});
+    check_wire(message);
 }
 
 TEST_CASE("CDTP2 BOR Packing / Unpacking", "[core][core::message]") {
