@@ -56,7 +56,6 @@ HeartbeatSend::HeartbeatSend(std::string sender,
     }
 
     sender_thread_ = std::jthread(std::bind_front(&HeartbeatSend::loop, this));
-    set_thread_name(sender_thread_, "HeartbeatSend");
 }
 
 HeartbeatSend::~HeartbeatSend() {
@@ -86,6 +85,7 @@ void HeartbeatSend::sendExtrasystole(std::string status) {
 }
 
 void HeartbeatSend::loop(const std::stop_token& stop_token) {
+    set_current_thread_name("HeartbeatSend");
     while(!stop_token.stop_requested()) {
         try {
             // Wait until stop request or timeout of interval is reached, send 20% earlier than promised

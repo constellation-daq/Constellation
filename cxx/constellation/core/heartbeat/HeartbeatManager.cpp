@@ -47,7 +47,6 @@ HeartbeatManager::HeartbeatManager(std::string sender,
       sender_(std::move(sender), std::move(state_callback), CHP::MaximumInterval), role_(CHP::Role::DYNAMIC),
       interrupt_callback_(std::move(interrupt_callback)), degradation_callback_(std::move(degradation_callback)),
       logger_("LINK"), watchdog_thread_(std::bind_front(&HeartbeatManager::run, this)) {
-    set_thread_name(watchdog_thread_, "HeartbeatManager");
     startPool();
 }
 
@@ -214,6 +213,7 @@ void HeartbeatManager::process_heartbeat(const CHP1Message& msg) {
 }
 
 void HeartbeatManager::run(const std::stop_token& stop_token) {
+    set_current_thread_name("HeartbeatMgr");
     auto wakeup = std::chrono::steady_clock::now() + 3s;
 
     auto* chirp_manager = ManagerLocator::getCHIRPManager();

@@ -129,7 +129,7 @@ test('Core protocol test', test_core_protocol,
 )
 
 test_core_utils = executable('test_core_utils',
-  sources: 'test_core_utils.cpp',
+  sources: ['test_core_utils.cpp', 'test_core_thread.cpp'],
   dependencies: [core_dep, catch2_dep],
 )
 test('Core utilities test', test_core_utils,

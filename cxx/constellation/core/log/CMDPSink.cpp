@@ -90,6 +90,7 @@ CMDPSink::CMDPSink()
 }
 
 void CMDPSink::subscription_loop(const std::stop_token& stop_token) {
+    set_current_thread_name("CMDPSink");
     while(!stop_token.stop_requested()) {
 
         // Receive subscription message
@@ -230,7 +231,6 @@ void CMDPSink::enableSending(std::string sender_name) {
 
     // Start thread monitoring the socket for subscription messages
     subscription_thread_ = std::jthread(std::bind_front(&CMDPSink::subscription_loop, this));
-    set_thread_name(subscription_thread_, "CMDPSink");
 
     // Register service in CHIRP
     auto* chirp_manager = ManagerLocator::getCHIRPManager();
