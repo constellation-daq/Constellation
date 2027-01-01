@@ -31,6 +31,7 @@ test_core_chirp_manager = executable('test_core_chirp_manager',
 test('Core CHIRP manager test', test_core_chirp_manager,
   args: ['--durations', 'yes', '--verbosity', 'high'],
   is_parallel: false,
+  timeout: 20,
 )
 
 test_core_chirp_message = executable('test_core_chirp_message',

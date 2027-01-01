@@ -81,9 +81,8 @@ namespace constellation::chirp {
      * status of the service, i.e. whether it is newly discovered, departing, or considered dead, and the third argument
      * (``user_data``) is arbitrary user data passed to the callback (done via `Manager::RegisterDiscoverCallback`).
      *
-     * It is recommended to pass the user data wrapped in an atomic `std::shared_ptr` since the callback is
-     * launched asynchronously in a detached `std::thread`. If the data is modified, it is recommended to use
-     * atomic types when possible or a `std::mutex` for locking to ensure thread-safe access.
+     * The callback receives a copy of the user data on an asynchronous thread. Shared mutable data must remain alive
+     * until the callback returns and must be synchronized, for example by using atomics or a `std::mutex`.
      */
     using DiscoverCallback = void(DiscoveredService service, ServiceStatus status, std::any user_data);
 
@@ -205,6 +204,11 @@ namespace constellation::chirp {
          * @param service_id Service identifier of registered callback entry
          * @retval true If the callback entry was unregistered
          * @retval false If the callback entry was never registered
+         *
+         * When called outside a discovery callback, this function waits for callbacks already in flight to finish.
+         * When called from a discovery callback, it prevents new invocations and returns without waiting, so a callback
+         * can unregister itself or another callback without blocking callback dispatch. Keep non-shared user data alive
+         * until callbacks already in flight have returned.
          */
         CNSTLN_API bool unregisterDiscoverCallback(DiscoverCallback* callback,
                                                    protocol::CHIRP::ServiceIdentifier service_id);
@@ -212,7 +216,9 @@ namespace constellation::chirp {
         /**
          * Unregisters all discovery callbacks registered in the manager
          *
-         * Equivalent to calling `UnregisterDiscoverCallback` for every discovery callback.
+         * Equivalent to calling `UnregisterDiscoverCallback` for every discovery callback. When called outside a discovery
+         * callback, this function waits for callbacks already in flight to finish. When called from a discovery callback,
+         * it prevents further invocations and returns without waiting to avoid blocking callback dispatch.
          */
         CNSTLN_API void unregisterDiscoverCallbacks();
 

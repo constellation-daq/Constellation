@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <any>
+#include <atomic>
 #include <chrono>
 #include <compare>
 #include <cstdint>
@@ -47,6 +48,77 @@ using namespace constellation::networking;
 using namespace constellation::protocol::CHIRP;
 using namespace constellation::utils;
 using namespace std::chrono_literals;
+
+namespace {
+    struct DiscoverCallbackState {
+        DiscoverCallbackState(std::any data, std::shared_ptr<std::mutex> dispatch_mutex)
+            : user_data(std::move(data)), dispatch_mutex(std::move(dispatch_mutex)) {}
+
+        void finishCallback() {
+            if(in_flight.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+                in_flight.notify_all();
+            }
+        }
+
+        void waitForCallbacks() {
+            auto count = in_flight.load(std::memory_order_acquire);
+            while(count != 0) {
+                in_flight.wait(count, std::memory_order_acquire);
+                count = in_flight.load(std::memory_order_acquire);
+            }
+        }
+
+        std::any user_data;
+        std::shared_ptr<std::mutex> dispatch_mutex;
+        std::atomic_size_t in_flight;
+        // This field is protected by Manager::discover_callbacks_mutex_.
+        bool registered {true};
+    };
+
+    using DiscoverCallbackStatePtr = std::shared_ptr<DiscoverCallbackState>;
+
+    bool& inside_discover_callback() {
+        static thread_local bool inside {};
+        return inside;
+    }
+
+    class DiscoverCallbackScope {
+    public:
+        DiscoverCallbackScope() : was_inside_callback_(inside_discover_callback()) { inside_discover_callback() = true; }
+        DiscoverCallbackScope(const DiscoverCallbackScope&) = delete;
+        DiscoverCallbackScope& operator=(const DiscoverCallbackScope&) = delete;
+        DiscoverCallbackScope(DiscoverCallbackScope&&) = delete;
+        DiscoverCallbackScope& operator=(DiscoverCallbackScope&&) = delete;
+        ~DiscoverCallbackScope() { inside_discover_callback() = was_inside_callback_; }
+
+    private:
+        bool was_inside_callback_;
+    };
+
+    class DiscoverCallbackCompletion {
+    public:
+        explicit DiscoverCallbackCompletion(DiscoverCallbackStatePtr state) : state_(std::move(state)) {}
+        DiscoverCallbackCompletion(const DiscoverCallbackCompletion&) = delete;
+        DiscoverCallbackCompletion& operator=(const DiscoverCallbackCompletion&) = delete;
+        DiscoverCallbackCompletion(DiscoverCallbackCompletion&&) = delete;
+        DiscoverCallbackCompletion& operator=(DiscoverCallbackCompletion&&) = delete;
+        ~DiscoverCallbackCompletion() { state_->finishCallback(); }
+
+    private:
+        DiscoverCallbackStatePtr state_;
+    };
+
+    DiscoverCallbackStatePtr callback_state(const DiscoverCallbackEntry& entry) {
+        return std::any_cast<DiscoverCallbackStatePtr>(entry.user_data);
+    }
+
+    void cleanup_unregistered_callbacks(std::set<DiscoverCallbackEntry>& callbacks) {
+        std::erase_if(callbacks, [](const auto& entry) {
+            const auto state = callback_state(entry);
+            return !state->registered && state->in_flight.load(std::memory_order_acquire) == 0;
+        });
+    }
+} // namespace
 
 std::strong_ordering RegisteredService::operator<=>(const RegisteredService& other) const {
     // Sort only by service id, we do not allow the same service on a different port
@@ -152,24 +224,102 @@ std::set<RegisteredService> Manager::getRegisteredServices() {
 }
 
 bool Manager::registerDiscoverCallback(DiscoverCallback* callback, ServiceIdentifier service_id, std::any user_data) {
-    const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
-    const auto insert_ret = discover_callbacks_.emplace(callback, service_id, std::move(user_data));
+    while(true) {
+        std::unique_lock discover_callbacks_lock {discover_callbacks_mutex_};
+        const auto callback_it = discover_callbacks_.find({callback, service_id, {}});
+        if(callback_it == discover_callbacks_.end()) {
+            // All callback entries share one dispatch mutex to preserve serialized dispatches without changing Manager's
+            // layout.
+            const auto dispatch_mutex = discover_callbacks_.empty()
+                                            ? std::make_shared<std::mutex>()
+                                            : callback_state(*discover_callbacks_.begin())->dispatch_mutex;
+            const auto state = std::make_shared<DiscoverCallbackState>(std::move(user_data), dispatch_mutex);
+            return discover_callbacks_.emplace(callback, service_id, state).second;
+        }
 
-    // Return if actually inserted
-    return insert_ret.second;
+        const auto existing_state = callback_state(*callback_it);
+        if(existing_state->registered) {
+            return false;
+        }
+
+        // A callback cannot wait for its own in-flight invocation. It can register this entry again after returning.
+        if(inside_discover_callback()) {
+            if(existing_state->in_flight.load(std::memory_order_acquire) != 0) {
+                return false;
+            }
+            discover_callbacks_.erase(callback_it);
+            continue;
+        }
+
+        discover_callbacks_lock.unlock();
+        existing_state->waitForCallbacks();
+        discover_callbacks_lock.lock();
+        const auto current_it = discover_callbacks_.find({callback, service_id, {}});
+        if(current_it != discover_callbacks_.end() && callback_state(*current_it) == existing_state &&
+           existing_state->in_flight.load(std::memory_order_acquire) == 0) {
+            discover_callbacks_.erase(current_it);
+        }
+    }
 }
 
 bool Manager::unregisterDiscoverCallback(DiscoverCallback* callback, ServiceIdentifier service_id) {
-    const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
-    const auto erase_ret = discover_callbacks_.erase({callback, service_id, {}});
+    std::shared_ptr<DiscoverCallbackState> state;
+    bool was_registered {};
+    {
+        const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
+        const auto callback_it = discover_callbacks_.find({callback, service_id, {}});
+        if(callback_it == discover_callbacks_.end()) {
+            return false;
+        }
 
-    // Return if actually erased
-    return erase_ret > 0;
+        state = callback_state(*callback_it);
+        was_registered = state->registered;
+        state->registered = false;
+        if(inside_discover_callback()) {
+            if(state->in_flight.load(std::memory_order_acquire) == 0) {
+                discover_callbacks_.erase(callback_it);
+            }
+            return was_registered;
+        }
+        // Keep the inactive entry until callbacks already in flight have finished. This also makes
+        // concurrent unregister and register calls wait for the same callback lifetime boundary.
+    }
+
+    state->waitForCallbacks();
+    const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
+    const auto callback_it = discover_callbacks_.find({callback, service_id, {}});
+    if(callback_it != discover_callbacks_.end() && callback_state(*callback_it) == state &&
+       state->in_flight.load(std::memory_order_acquire) == 0) {
+        discover_callbacks_.erase(callback_it);
+    }
+    return was_registered;
 }
 
 void Manager::unregisterDiscoverCallbacks() {
+    std::vector<std::shared_ptr<DiscoverCallbackState>> states {};
+    {
+        const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
+        states.reserve(discover_callbacks_.size());
+        for(const auto& entry : discover_callbacks_) {
+            auto state = callback_state(entry);
+            state->registered = false;
+            states.emplace_back(std::move(state));
+        }
+        if(inside_discover_callback()) {
+            cleanup_unregistered_callbacks(discover_callbacks_);
+            return;
+        }
+    }
+
+    for(const auto& state : states) {
+        state->waitForCallbacks();
+    }
     const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
-    discover_callbacks_.clear();
+    std::erase_if(discover_callbacks_, [&states](const auto& entry) {
+        const auto state = callback_state(entry);
+        return std::ranges::find(states, state) != states.end() && !state->registered &&
+               state->in_flight.load(std::memory_order_acquire) == 0;
+    });
 }
 
 void Manager::forgetDiscoveredService(ServiceIdentifier identifier, message::MD5Hash host_id) {
@@ -262,18 +412,64 @@ void Manager::send_message(MessageType type, RegisteredService service) {
 }
 
 void Manager::call_discover_callbacks(const DiscoveredService& discovered_service, ServiceStatus status) {
-    const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
-    std::vector<std::future<void>> futures {};
-    futures.reserve(discover_callbacks_.size());
-    for(const auto& callback : discover_callbacks_) {
-        if(callback.service_id == discovered_service.identifier) {
-            futures.emplace_back(
-                std::async(std::launch::async, callback.callback, discovered_service, status, callback.user_data));
+    struct CallbackInvocation {
+        DiscoverCallback* callback;
+        std::shared_ptr<DiscoverCallbackState> state;
+    };
+
+    std::vector<CallbackInvocation> callbacks {};
+    {
+        const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
+        callbacks.reserve(discover_callbacks_.size());
+        for(const auto& entry : discover_callbacks_) {
+            if(entry.service_id == discovered_service.identifier) {
+                callbacks.emplace_back(entry.callback, callback_state(entry));
+            }
         }
     }
-    for(const auto& future : futures) {
-        future.wait();
+
+    if(callbacks.empty()) {
+        return;
     }
+
+    const std::scoped_lock dispatch_lock {*callbacks.front().state->dispatch_mutex};
+    std::vector<std::future<void>> futures {};
+    futures.reserve(callbacks.size());
+    try {
+        for(const auto& [callback, state] : callbacks) {
+            {
+                const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
+                if(!state->registered) {
+                    continue;
+                }
+                state->in_flight.fetch_add(1, std::memory_order_relaxed);
+            }
+
+            try {
+                futures.emplace_back(std::async(std::launch::async, [callback, state, discovered_service, status]() {
+                    const DiscoverCallbackCompletion completion {state};
+                    const DiscoverCallbackScope callback_scope {};
+                    callback(discovered_service, status, state->user_data);
+                }));
+            } catch(...) {
+                state->finishCallback();
+                throw;
+            }
+        }
+        for(const auto& future : futures) {
+            future.wait();
+        }
+    } catch(...) {
+        for(const auto& future : futures) {
+            future.wait();
+        }
+        const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
+        cleanup_unregistered_callbacks(discover_callbacks_);
+        throw;
+    }
+
+    const std::scoped_lock discover_callbacks_lock {discover_callbacks_mutex_};
+    cleanup_unregistered_callbacks(discover_callbacks_);
 }
 
 void Manager::handle_incoming_message(message::CHIRPMessage chirp_msg, const asio::ip::address_v4& address) {
