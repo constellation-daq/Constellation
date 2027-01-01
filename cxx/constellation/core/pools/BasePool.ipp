@@ -46,7 +46,6 @@ namespace constellation::pools {
     void BasePool<MESSAGE, SERVICE, SOCKET_TYPE>::startPool() {
         // Start the pool thread
         pool_thread_ = std::jthread(std::bind_front(&BasePool::loop, this));
-        utils::set_thread_name(pool_thread_, pool_logger_.getLogTopic());
 
         auto* chirp_manager = utils::ManagerLocator::getCHIRPManager();
         if(chirp_manager != nullptr) {
@@ -265,6 +264,7 @@ namespace constellation::pools {
 
     template <typename MESSAGE, protocol::CHIRP::ServiceIdentifier SERVICE, zmq::socket_type SOCKET_TYPE>
     void BasePool<MESSAGE, SERVICE, SOCKET_TYPE>::loop(const std::stop_token& stop_token) {
+        utils::set_current_thread_name(pool_logger_.getLogTopic());
         using enum constellation::log::Level;
 
         try {
